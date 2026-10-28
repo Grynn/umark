@@ -1,0 +1,181 @@
+import Foundation
+
+/// Links for files inside a cloud-synced folder that only the owner can open.
+/// Talks to each provider with the OAuth token rclone already holds.
+///
+/// - dropbox:  shared link with audience "no_one" (only people who already
+///             have access — i.e. you); else the owner-only dropbox.com/home URL.
+/// - onedrive: the item's webUrl (only people it's shared with — you).
+/// - gdrive:   drive.google.com/open?id=… (private unless shared).
+/// - icloud:   no API; caller falls back to a umark:// link.
+enum Cloud {
+    static func shareLink(for ref: CloudRef, localPath: String) throws -> String {
+        switch ref.provider {
+        case "dropbox": return try dropbox(ref)
+        case "onedrive": return try onedrive(ref)
+        case "gdrive": return try gdrive(ref, localPath: localPath)
+        default: throw CaptureError("\(ref.provider) has no share-link API")
+        }
+    }
+
+    // MARK: Dropbox
+
+    static func dropbox(_ ref: CloudRef) throws -> String {
+        let remote = try Rclone.remote(type: "dropbox", provider: "dropbox")
+        try Rclone.stat(remote, ref.path)   // also refreshes the token
+        let token = try Rclone.accessToken(remote)
+
+        let body: [String: Any] = ["path": ref.path,
+                                   "settings": ["audience": "no_one", "access": "viewer"]]
+        let (status, json) = try http("https://api.dropboxapi.com/2/sharing/create_shared_link_with_settings",
+                                      token: token, body: body)
+        if status == 200, let url = json["url"] as? String { return url }
+
+        // A link already exists: reuse it only if it isn't public.
+        let (s2, j2) = try http("https://api.dropboxapi.com/2/sharing/list_shared_links",
+                                token: token, body: ["path": ref.path, "direct_only": true])
+        if s2 == 200, let links = j2["links"] as? [[String: Any]] {
+            for l in links {
+                let perms = l["link_permissions"] as? [String: Any]
+                let aud = (perms?["effective_audience"] as? [String: Any])?[".tag"] as? String
+                    ?? (perms?["resolved_visibility"] as? [String: Any])?[".tag"] as? String
+                if let url = l["url"] as? String, aud != nil, aud != "public" { return url }
+            }
+        }
+        return dropboxHome(ref)
+    }
+
+    /// Owner-only dropbox.com view of a file; needs no sharing or API call.
+    static func dropboxHome(_ ref: CloudRef) -> String {
+        let dir = (ref.path as NSString).deletingLastPathComponent
+        let name = (ref.path as NSString).lastPathComponent
+        var c = URLComponents(string: "https://www.dropbox.com/home")!
+        c.percentEncodedPath = "/home" + (dir == "/" ? "" : pathEncode(dir))
+        c.queryItems = [URLQueryItem(name: "preview", value: name)]
+        return c.url!.absoluteString
+    }
+
+    // MARK: OneDrive
+
+    static func onedrive(_ ref: CloudRef) throws -> String {
+        let remote = try Rclone.remote(type: "onedrive", provider: "onedrive")
+        try Rclone.stat(remote, ref.path)
+        let token = try Rclone.accessToken(remote)
+        let (status, json) = try http("https://graph.microsoft.com/v1.0/me/drive/root:\(pathEncode(ref.path))",
+                                      token: token, body: nil)
+        guard status == 200, let url = json["webUrl"] as? String else {
+            throw CaptureError("OneDrive lookup failed (\(status))")
+        }
+        return url
+    }
+
+    // MARK: Google Drive
+
+    static func gdrive(_ ref: CloudRef, localPath: String) throws -> String {
+        // Drive for desktop tags every file with its id.
+        if let id = xattr(localPath, "com.google.drivefs.item-id#S") {
+            return "https://drive.google.com/open?id=\(id)"
+        }
+        let remote = try Rclone.remote(type: "drive", provider: "gdrive")
+        guard let id = try Rclone.stat(remote, ref.path)["ID"] as? String else {
+            throw CaptureError("Drive returned no file id")
+        }
+        return "https://drive.google.com/open?id=\(id)"
+    }
+
+    // MARK: helpers
+
+    static func pathEncode(_ p: String) -> String {
+        p.split(separator: "/", omittingEmptySubsequences: false).map {
+            $0.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed.subtracting(CharacterSet(charactersIn: "/?#"))) ?? String($0)
+        }.joined(separator: "/")
+    }
+
+    private static func xattr(_ path: String, _ name: String) -> String? {
+        let len = getxattr(path, name, nil, 0, 0, 0)
+        guard len > 0 else { return nil }
+        var buf = [UInt8](repeating: 0, count: len)
+        guard getxattr(path, name, &buf, len, 0, 0) == len else { return nil }
+        return String(decoding: buf, as: UTF8.self)
+    }
+
+    private static func http(_ url: String, token: String, body: [String: Any]?) throws -> (Int, [String: Any]) {
+        var req = URLRequest(url: URL(string: url)!, timeoutInterval: 15)
+        req.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+        if let body {
+            req.httpMethod = "POST"
+            req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+            req.httpBody = try JSONSerialization.data(withJSONObject: body)
+        }
+        let sem = DispatchSemaphore(value: 0)
+        var result: (Data?, URLResponse?, Error?)
+        URLSession.shared.dataTask(with: req) { result = ($0, $1, $2); sem.signal() }.resume()
+        sem.wait()
+        if let e = result.2 { throw e }
+        let status = (result.1 as? HTTPURLResponse)?.statusCode ?? 0
+        let json = (result.0.flatMap { try? JSONSerialization.jsonObject(with: $0) } as? [String: Any]) ?? [:]
+        return (status, json)
+    }
+}
+
+enum Rclone {
+    /// GUI apps get a bare PATH, so also look where Homebrew and friends put it.
+    static let path: String? = {
+        let env = ProcessInfo.processInfo.environment["PATH"]?.split(separator: ":").map(String.init) ?? []
+        let dirs = env + ["/opt/homebrew/bin", "/usr/local/bin", Config.home.path + "/.local/bin", Config.home.path + "/bin"]
+        return dirs.map { $0 + "/rclone" }.first { FileManager.default.isExecutableFile(atPath: $0) }
+    }()
+
+    static func run(_ args: [String], timeout: TimeInterval = 20) throws -> Data {
+        guard let path else { throw CaptureError("rclone not found in PATH") }
+        let p = Process()
+        p.executableURL = URL(fileURLWithPath: path)
+        p.arguments = args
+        let out = Pipe(), err = Pipe()
+        p.standardOutput = out
+        p.standardError = err
+        try p.run()
+        let deadline = DispatchTime.now() + timeout
+        DispatchQueue.global().asyncAfter(deadline: deadline) { if p.isRunning { p.terminate() } }
+        let data = out.fileHandleForReading.readDataToEndOfFile()
+        p.waitUntilExit()
+        guard p.terminationStatus == 0 else {
+            let msg = String(decoding: err.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
+            throw CaptureError("rclone \(args.first ?? ""): \(msg.trimmingCharacters(in: .whitespacesAndNewlines).suffix(200))")
+        }
+        return data
+    }
+
+    static func config() throws -> [String: [String: Any]] {
+        let data = try run(["config", "dump"])
+        return (try JSONSerialization.jsonObject(with: data) as? [String: [String: Any]]) ?? [:]
+    }
+
+    /// Remote for a provider: config override, else the only remote of that type
+    /// whose root is the provider's root.
+    static func remote(type: String, provider: String) throws -> String {
+        if let r = Config.remoteOverrides[provider] { return r }
+        let matches = try config().filter { $0.value["type"] as? String == type && $0.value["root_folder_id"] == nil }
+        guard matches.count == 1, let name = matches.first?.key else {
+            throw CaptureError(matches.isEmpty
+                ? "no rclone \(type) remote (run `rclone config`)"
+                : "several rclone \(type) remotes; set remotes.\(provider) in ~/.config/umark/config.json")
+        }
+        return name
+    }
+
+    @discardableResult
+    static func stat(_ remote: String, _ path: String) throws -> [String: Any] {
+        let data = try run(["lsjson", "--stat", "\(remote):\(path)"])
+        return (try JSONSerialization.jsonObject(with: data) as? [String: Any]) ?? [:]
+    }
+
+    static func accessToken(_ remote: String) throws -> String {
+        guard let tokenJSON = try config()[remote]?["token"] as? String,
+              let t = try JSONSerialization.jsonObject(with: Data(tokenJSON.utf8)) as? [String: Any],
+              let access = t["access_token"] as? String else {
+            throw CaptureError("rclone remote \(remote) has no token")
+        }
+        return access
+    }
+}
