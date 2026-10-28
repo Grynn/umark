@@ -1,0 +1,166 @@
+import AppKit
+import XCTest
+@testable import umark
+
+// Pure logic only: nothing here needs permissions, apps or the network, so
+// it runs the same on CI as on a Mac.
+
+final class RoamTests: XCTestCase {
+    func testUIDFromDOMID() {
+        XCTAssertEqual(Roam.uid(fromDOMID: "block-input-log-outline-ABCdef123"), "ABCdef123")
+        XCTAssertNil(Roam.uid(fromDOMID: "block-input-x"))
+        XCTAssertNil(Roam.uid(fromDOMID: "something-else-entirely-123456789"))
+    }
+
+    func testBlockLink() {
+        let t = Roam.Target(pageURL: "https://roamresearch.com/#/app/g/page/PAGEUID01", pageTitle: "Page",
+                            blockUID: "BLOCKUID1", blockText: "first line\nsecond")
+        let l = Roam.link(t)
+        XCTAssertEqual(l.url, "https://roamresearch.com/#/app/g/page/BLOCKUID1")
+        XCTAssertEqual(l.title, "Page › first line second")
+    }
+
+    func testDailyNoteTitles() {
+        func title(_ day: Int) -> String {
+            Roam.dnpTitle(Calendar(identifier: .gregorian).date(from: DateComponents(year: 2026, month: 10, day: day, hour: 12))!)
+        }
+        XCTAssertEqual(title(1), "October 1st, 2026")
+        XCTAssertEqual(title(2), "October 2nd, 2026")
+        XCTAssertEqual(title(11), "October 11th, 2026")
+        XCTAssertEqual(title(23), "October 23rd, 2026")
+    }
+
+    /// "~:block/uid" is spelled out first inside the child, so the parent's
+    /// own key arrives as transit cache code ^3.
+    static let copied = #"["^ ","~:graph-name","G","~:copied-data",[["^ ","~:block/children",[["^ ","~:block/uid","CHILD0001","~:block/string","child"]],"^3","PARENT001","^4","parent text"]]]"#
+
+    func testTransitCacheCodes() throws {
+        let top = Roam.Transit.decode(try JSONSerialization.jsonObject(with: Data(Self.copied.utf8))) as? [String: Any]
+        let first = (top?["~:copied-data"] as? [Any])?.first as? [String: Any]
+        XCTAssertEqual(first?["~:block/uid"] as? String, "PARENT001")
+        XCTAssertEqual(first?["~:block/string"] as? String, "parent text")
+    }
+
+    func testTransitEscapes() throws {
+        let v = Roam.Transit.decode(try JSONSerialization.jsonObject(with: Data(#"["~~tilde","~^caret"]"#.utf8))) as? [String]
+        XCTAssertEqual(v, ["~tilde", "^caret"])
+    }
+
+    /// Chromium's pickled custom data, as Chrome puts it on the pasteboard.
+    static func pickle(_ pairs: [(String, String)]) -> Data {
+        var body = Data()
+        func u32(_ n: Int) { withUnsafeBytes(of: UInt32(n).littleEndian) { body.append(contentsOf: $0) } }
+        func str(_ s: String) {
+            let units = Array(s.utf16)
+            u32(units.count)
+            for u in units { withUnsafeBytes(of: u.littleEndian) { body.append(contentsOf: $0) } }
+            while body.count % 4 != 0 { body.append(0) }
+        }
+        u32(pairs.count)
+        for (k, v) in pairs { str(k); str(v) }
+        var out = Data()
+        withUnsafeBytes(of: UInt32(body.count).littleEndian) { out.append(contentsOf: $0) }
+        return out + body
+    }
+
+    func testChromiumCustomData() {
+        let d = Self.pickle([("text/x-odd", "abc"), ("roam/data", Self.copied)])
+        XCTAssertEqual(Roam.chromiumCustomData(d)["roam/data"], Self.copied)
+        XCTAssertEqual(Roam.chromiumCustomData(d)["text/x-odd"], "abc")
+        XCTAssertTrue(Roam.chromiumCustomData(Data([1, 2])).isEmpty)
+    }
+
+    func testBlockOnPasteboard() {
+        let pb = NSPasteboard(name: NSPasteboard.Name("umark-tests-\(UUID().uuidString)"))
+        defer { pb.releaseGlobally() }
+        pb.clearContents()
+        pb.setData(Self.pickle([("roam/data", Self.copied)]), forType: NSPasteboard.PasteboardType("org.chromium.web-custom-data"))
+        let b = Roam.block(on: pb)
+        XCTAssertEqual(b?.uid, "PARENT001")
+        XCTAssertEqual(b?.text, "parent text")
+    }
+}
+
+final class GmailTests: XCTestCase {
+    func testOpenThread() {
+        let cases: [(String, Bool)] = [
+            ("https://mail.google.com/mail/u/0/#inbox/FMfcgzSyntheticThreadIdForTestsOnly", true),
+            ("https://mail.google.com/mail/u/0/#inbox", false),
+            ("https://mail.google.com/mail/u/0/?dispatcher_command=master_lookup#all", false),
+            ("https://mail.google.com/mail/u/1/#label/ProjectUpdates/FMfcgzSyntheticThreadIdForTestsOnly", true),
+            ("https://mail.google.com/mail/u/1/#label/ProjectAlphaUpdatesQ4Long", false),
+            ("https://mail.google.com/mail/u/0/#search/InvoiceFromAcmeCorpXYZ", false),
+            ("https://mail.google.com/mail/u/0/#search/foo/0123456789abcdef", true),
+            ("https://mail.google.com/mail/u/0/#inbox?compose=new", false),
+            ("https://mail.google.com/mail/u/0/#?", false),
+            ("https://mail.google.com/mail/u/0/#inbox/p2", false),
+            ("https://mail.google.com/mail/u/0/#settings/general", false),
+        ]
+        for (url, open) in cases { XCTAssertEqual(Gmail.openThread(url), open, url) }
+    }
+
+    func testSubjectFromTitle() {
+        XCTAssertEqual(Gmail.subject(fromTitle: "Re: plan - A - me@example.com - Gmail"), "Re: plan - A")
+        XCTAssertEqual(Gmail.subject(fromTitle: "Re: plan - me@example.com - Example Mail"), "Re: plan")
+        XCTAssertEqual(Gmail.subject(fromTitle: "Inbox (3) - me@example.com - Gmail"), "Inbox (3)")
+        XCTAssertEqual(Gmail.subject(fromTitle: "No suffix here"), "No suffix here")
+    }
+}
+
+final class ChromiumTests: XCTestCase {
+    func testBrowserForWebApps() {
+        XCTAssertEqual(Chromium.browserBundleID("com.google.Chrome"), "com.google.Chrome")
+        XCTAssertEqual(Chromium.browserBundleID("com.google.Chrome.app.fmgjjmmmlfnkbppncabfkddbjimcfncm"), "com.google.Chrome")
+        XCTAssertEqual(Chromium.browserBundleID("com.microsoft.edgemac.app.abcdef"), "com.microsoft.edgemac")
+        XCTAssertNil(Chromium.browserBundleID("com.apple.Safari"))
+        XCTAssertNil(Chromium.browserBundleID("com.example.app.thing"))
+    }
+}
+
+final class TextFragmentTests: XCTestCase {
+    func testShortSelection() {
+        XCTAssertEqual(TextFragment.make("hello world"), "text=hello%20world")
+        XCTAssertNil(TextFragment.make("  \n "))
+    }
+
+    func testDirectiveCharactersAreEscaped() {
+        XCTAssertEqual(TextFragment.make("a-b, c&d"), "text=a%2Db%2C%20c%26d")
+    }
+
+    func testLongSelectionUsesStartAndEnd() {
+        let s = "one two three four five six seven eight nine ten"
+        XCTAssertEqual(TextFragment.make(s), "text=one%20two%20three%20four,seven%20eight%20nine%20ten")
+    }
+
+    func testAppend() {
+        XCTAssertEqual(TextFragment.append("text=x", to: "https://a.com/p"), "https://a.com/p#:~:text=x")
+        XCTAssertEqual(TextFragment.append("text=x", to: "https://a.com/#/app"), "https://a.com/#/app:~:text=x")
+        XCTAssertEqual(TextFragment.append("text=y", to: "https://a.com/p#:~:text=x"), "https://a.com/p#:~:text=y")
+    }
+}
+
+final class CloudTests: XCTestCase {
+    func testProviderForCloudStorageFolders() {
+        let cases: [(String, String?)] = [
+            ("Dropbox", "dropbox"), ("Dropbox (Personal)", "dropbox"), ("Dropbox-Work", "dropbox"),
+            ("OneDrive-Personal", "onedrive"), ("OneDrive-Acme", "onedrive"),
+            ("GoogleDrive-a@example.com", "gdrive"), ("Box-Box", "box"),
+            ("ProtonDrive-a@example.com-folder", "protondrive"), ("SynologyDrive-nas", "synologydrive"),
+            ("iCloudDrive-iCloudDrive (01-01-25 1:00 PM)", nil), (".DS_Store", nil),
+        ]
+        for (name, provider) in cases { XCTAssertEqual(CloudRoots.provider(forCloudStorage: name), provider, name) }
+    }
+}
+
+final class NotesTests: XCTestCase {
+    func testOnlyICloudNoteIDsBecomeAppleNotesLinks() {
+        // These fail before Notes' database is opened, so they run anywhere.
+        XCTAssertThrowsError(try Notes.appleNotesURL(coreDataID: "x-coredata://11111111-2222-3333-4444-555555555555/IMAPNote/p12"))
+        XCTAssertThrowsError(try Notes.appleNotesURL(coreDataID: "x-coredata://11111111-2222-3333-4444-555555555555/ICFolder/p3"))
+        XCTAssertThrowsError(try Notes.appleNotesURL(coreDataID: "not a note id"))
+    }
+
+    func testThisMacLink() {
+        XCTAssertEqual(Notes.umarkURL(coreDataID: "x-coredata://S/ICNote/p1"), "umark://note?id=x-coredata://S/ICNote/p1")
+    }
+}

@@ -67,21 +67,127 @@ enum Roam {
         if let f = focused, let uid = uid(fromDOMID: AX.domID(f)) {
             t.blockUID = uid
             t.blockText = AX.string(f, kAXValueAttribute)
-        } else if let hl = AX.find(webArea, { AX.classes($0).contains("block-highlight-blue") }),
-                  let input = AX.find(hl, maxDepth: 8, { uid(fromDOMID: AX.domID($0)) != nil }) {
-            t.blockUID = uid(fromDOMID: AX.domID(input))
-            t.blockText = text(of: input)
+        } else if NSWorkspace.shared.frontmostApplication?.processIdentifier == pid,
+                  let hl = copyHighlight() {
+            t.blockUID = hl.uid
+            t.blockText = hl.text
         }
         return t
     }
 
-    private static func text(of e: AXUIElement) -> String {
-        var parts: [String] = []
-        _ = AX.find(e, maxDepth: 10, budget: 400) { el in
-            if AX.role(el) == "AXStaticText", let v = AX.string(el, kAXValueAttribute) { parts.append(v) }
-            return parts.joined().count > 200
+    /// The blue block selection (Esc while editing, shift-click) is invisible
+    /// to Accessibility: `block-highlight-blue` sits on a container div that
+    /// Chromium drops from the AX tree, and roamAlphaAPI doesn't report it
+    /// either. Copying it is the way out: Roam puts the blocks on the
+    /// pasteboard as `roam/data` (transit JSON) inside Chromium's custom data,
+    /// uids included. The previous pasteboard contents are put back.
+    static func copyHighlight() -> (uid: String, text: String)? {
+        // ⌃H may still be held, and ⌃⌘C is not copy: never send ⌘C merged
+        // with another modifier.
+        let held: CGEventFlags = [.maskControl, .maskAlternate, .maskShift, .maskCommand]
+        func modifiersDown() -> Bool { !CGEventSource.flagsState(.combinedSessionState).intersection(held).isEmpty }
+        for _ in 0..<40 where modifiersDown() { Thread.sleep(forTimeInterval: 0.025) }
+        guard !modifiersDown() else { return nil }
+
+        let pb = NSPasteboard.general
+        let saved = (pb.pasteboardItems ?? []).map { item in
+            item.types.compactMap { t in item.data(forType: t).map { (t, $0) } }
         }
-        return parts.joined()
+        let before = pb.changeCount
+        // System Events, not CGEventPost: Roam ignored events posted directly.
+        guard (try? Script.run(#"tell application "System Events" to keystroke "c" using command down"#)) != nil
+        else { return nil }
+        for _ in 0..<32 where pb.changeCount == before { Thread.sleep(forTimeInterval: 0.025) }
+        // Nothing highlighted, or Roam is slow; App watches for a late copy.
+        guard pb.changeCount != before else { return nil }
+        defer {
+            pb.clearContents()
+            pb.writeObjects(saved.map { pairs in
+                let item = NSPasteboardItem()
+                for (t, d) in pairs { item.setData(d, forType: t) }
+                return item
+            })
+        }
+        // Chromium bumps changeCount before it has written every type.
+        for _ in 0..<4 {
+            if let b = block(on: pb) { return b }
+            Thread.sleep(forTimeInterval: 0.025)
+        }
+        return nil
+    }
+
+    /// The first (topmost) block of a Roam copy on the pasteboard.
+    static func block(on pb: NSPasteboard) -> (uid: String, text: String)? {
+        guard let data = pb.data(forType: NSPasteboard.PasteboardType("org.chromium.web-custom-data")),
+              let transit = chromiumCustomData(data)["roam/data"],
+              let json = try? JSONSerialization.jsonObject(with: Data(transit.utf8)),
+              let top = Transit.decode(json) as? [String: Any],
+              let first = (top["~:copied-data"] as? [Any])?.first as? [String: Any],
+              let uid = first["~:block/uid"] as? String else { return nil }
+        return (uid, first["~:block/string"] as? String ?? "")
+    }
+
+    /// Chromium's pickled custom data: u32 payload size, u32 count, then
+    /// count × (type, value), each a u32 length + UTF-16LE, 4-byte aligned.
+    static func chromiumCustomData(_ d: Data) -> [String: String] {
+        let b = [UInt8](d)
+        var off = 4
+        func u32() -> Int? {
+            guard off + 4 <= b.count else { return nil }
+            defer { off += 4 }
+            return Int(b[off]) | Int(b[off + 1]) << 8 | Int(b[off + 2]) << 16 | Int(b[off + 3]) << 24
+        }
+        func str() -> String? {
+            guard let n = u32(), off + 2 * n <= b.count else { return nil }
+            defer { off = (off + 2 * n + 3) & ~3 }
+            return String(bytes: b[off..<off + 2 * n], encoding: .utf16LittleEndian)
+        }
+        var out: [String: String] = [:]
+        guard let count = u32() else { return out }
+        for _ in 0..<count {
+            guard let k = str(), let v = str() else { break }
+            out[k] = v
+        }
+        return out
+    }
+
+    /// Minimal transit-JSON reader: maps (`["^ ", k, v, …]`) become
+    /// dictionaries, and cache codes (`^0`, `^1`, … for map keys and
+    /// `~:`/`~$`/`~#` strings longer than 3) are resolved in document order,
+    /// the way transit-js writes them. Other values are left as they are.
+    enum Transit {
+        static func decode(_ root: Any) -> Any {
+            var cache: [String] = []
+            func unescape(_ s: String) -> String {
+                s.hasPrefix("~~") || s.hasPrefix("~^") ? String(s.dropFirst()) : s
+            }
+            func string(_ s: String, key: Bool) -> String {
+                if s.hasPrefix("^"), s != "^ " {
+                    let digits = s.utf8.dropFirst().map { Int($0) - 48 }
+                    let i = digits.count == 1 ? digits[0] : digits.count == 2 ? digits[0] * 44 + digits[1] : -1
+                    return cache.indices.contains(i) ? unescape(cache[i]) : s
+                }
+                if s.count > 3 && (key || s.hasPrefix("~:") || s.hasPrefix("~$") || s.hasPrefix("~#")) {
+                    if cache.count == 44 * 44 { cache.removeAll() }
+                    cache.append(s)
+                }
+                return unescape(s)
+            }
+            func value(_ v: Any, key: Bool = false) -> Any {
+                if let s = v as? String { return string(s, key: key) }
+                guard let a = v as? [Any] else { return v }
+                guard a.first as? String == "^ " else { return a.map { value($0) } }
+                var m: [String: Any] = [:]
+                var i = 1
+                while i + 1 < a.count {
+                    let k = value(a[i], key: true) as? String ?? ""
+                    m[k] = value(a[i + 1])
+                    i += 2
+                }
+                return m
+            }
+            return value(root)
+        }
     }
 
     /// Window titles look like "<graph> - <page>".

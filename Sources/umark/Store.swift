@@ -81,9 +81,12 @@ final class Store {
     }
 
     /// A previously made share link for the same cloud file, so repeat captures
-    /// don't hit the provider again.
+    /// don't hit the provider again. Older builds could store the owner-only
+    /// dropbox.com/home fallback as a success; those don't count.
     func existingShare(for ref: CloudRef) -> String? {
-        load().first { $0.cloud == ref && $0.kind == .cloud && $0.note == nil }?.url
+        load().first {
+            $0.cloud == ref && $0.kind == .cloud && $0.note == nil && !$0.url.hasPrefix("https://www.dropbox.com/home")
+        }?.url
     }
 
     private func append(_ e: Entry) {

@@ -1,3 +1,4 @@
+-- Optional, for people who also use Hookmark (umark does not need it).
 -- Hookmark › Settings › Scripts › Roam Research › Get Name
 set umark to POSIX path of (path to home folder) & "Applications/umark.app/Contents/MacOS/umark"
 set md to do shell script quoted form of umark & " roam"

@@ -1,3 +1,4 @@
+-- Optional, for people who also use Hookmark (umark does not need it).
 -- Hookmark › Settings › Scripts › Roam Research (com.roam-research.desktop-app) › Get Address
 -- Returns "[title](url)" for the block being edited or highlighted in Roam,
 -- else the current page (Daily Notes -> today's page). Needs umark.app installed;

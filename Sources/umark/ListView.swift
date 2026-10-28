@@ -6,8 +6,10 @@ final class LinksModel: ObservableObject {
     @Published var links: [Link] = []
     @Published var query = ""
     @Published var selection: Link.ID?
+    @Published var setupIncomplete = false
     let store: Store
     var onOpen: (Link) -> Void = { _ in }
+    var onSettings: () -> Void = {}
 
     init(store: Store) { self.store = store }
 
@@ -63,6 +65,18 @@ struct LinksView: View {
             .padding(10)
             Divider()
 
+            if model.setupIncomplete {
+                Button { model.onSettings() } label: {
+                    Label("Setup isn't finished: open Settings", systemImage: "exclamationmark.triangle.fill")
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
+                .buttonStyle(.borderless)
+                .foregroundStyle(.orange)
+                .padding(.horizontal, 10)
+                .padding(.vertical, 6)
+                Divider()
+            }
+
             if model.filtered.isEmpty {
                 Spacer()
                 Text(model.links.isEmpty ? "No links yet — press ⌃H in any app." : "No matches")
@@ -94,6 +108,9 @@ struct LinksView: View {
                 } label: { Image(systemName: "folder") }
                     .buttonStyle(.borderless)
                     .help(model.store.dir.path)
+                Button { model.onSettings() } label: { Image(systemName: "gearshape") }
+                    .buttonStyle(.borderless)
+                    .help("Settings and permissions")
                 Button("Quit") { NSApp.terminate(nil) }
                     .buttonStyle(.borderless)
                     .font(.caption)

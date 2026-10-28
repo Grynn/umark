@@ -10,6 +10,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var busy = false
     let store = Store(dir: Config.storeDir)
     private lazy var model = LinksModel(store: store)
+    private let setup = SetupModel()
+    private var settingsWindow: NSWindow?
 
     func applicationDidFinishLaunching(_ note: Notification) {
         statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
@@ -18,23 +20,69 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         statusItem.button?.target = self
 
         model.onOpen = { [weak self] l in self?.popover.performClose(nil); self?.open(l) }
+        model.onSettings = { [weak self] in self?.popover.performClose(nil); self?.showSettings(activate: true) }
         popover.behavior = .transient
         popover.contentViewController = NSHostingController(rootView: LinksView(model: model))
 
         hotKey = HotKey(keyCode: kVK_ANSI_H, modifiers: controlKey, id: 1) { [weak self] in self?.capture() }
         NSLog("umark: hotkey ⌃H status \(hotKey?.status ?? -1), store \(store.dir.path)")
         if hotKey?.status != noErr {
-            toast.show("⌃H is taken by another app (Hookmark?) — umark hotkey inactive", seconds: 5)
+            toast.show("⌃H is taken by another app — see umark Settings", seconds: 5)
         }
 
-        // Prompt once so Roam / generic-app capture works.
-        let opts = [kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String: true] as CFDictionary
-        _ = AXIsProcessTrustedWithOptions(opts)
+        setup.hotKeyStatus = hotKey?.status ?? -1
+        setup.onChange = { [weak self] r in self?.model.setupIncomplete = !r.ready }
+        setup.recheck(rclone: true)
+        // `umark doctor` and `umark settings` (from a terminal or an agent) reach the running app this way.
+        // A menu-bar app is rarely active, and inactive apps get distributed notifications late
+        // unless they ask for immediate delivery.
+        let dnc = DistributedNotificationCenter.default()
+        dnc.addObserver(self, selector: #selector(doctorRequested(_:)), name: Setup.doctorNotification,
+                        object: nil, suspensionBehavior: .deliverImmediately)
+        dnc.addObserver(self, selector: #selector(showSettingsInFront), name: Setup.settingsNotification,
+                        object: nil, suspensionBehavior: .deliverImmediately)
+        // Missing the one required permission: show the guide, but don't take
+        // focus from whatever the user is typing in.
+        if !AXIsProcessTrusted() { showSettings(activate: false) }
+    }
+
+    @objc private func doctorRequested(_ n: Notification) { setup.recheck(rclone: true, request: n.object as? String) }
+
+    @objc func showSettingsInFront() { showSettings(activate: true) }
+
+    func showSettings(activate: Bool) {
+        if settingsWindow == nil {
+            let w = NSWindow(contentViewController: NSHostingController(rootView: SettingsView(model: setup)))
+            w.title = "umark Settings"
+            w.styleMask = [.titled, .closable, .miniaturizable]
+            w.isReleasedWhenClosed = false
+            w.center()
+            NotificationCenter.default.addObserver(forName: NSWindow.willCloseNotification, object: w, queue: .main) { [weak self] _ in
+                self?.setup.stopLive()
+            }
+            settingsWindow = w
+        }
+        setup.recheck(rclone: true)
+        setup.startLive()
+        if activate {
+            NSApp.activate()
+            settingsWindow?.makeKeyAndOrderFront(nil)
+        } else {
+            settingsWindow?.orderFrontRegardless()
+        }
     }
 
     func application(_ app: NSApplication, open urls: [URL]) {
         for url in urls where url.scheme == "umark" {
-            if let f = Linker.resolve(url, store: store) {
+            if url.host == "settings" {
+                showSettings(activate: true)
+            } else if url.host == "note" {
+                Script.queue.async { [weak self] in
+                    do { try Notes.show(url) } catch {
+                        DispatchQueue.main.async { self?.toast.show("umark: note not found on this Mac", seconds: 3) }
+                    }
+                }
+            } else if let f = Linker.resolve(url, store: store) {
                 NSWorkspace.shared.open(f)
             } else {
                 toast.show("umark: file not found on this Mac", seconds: 3)
@@ -47,6 +95,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         model.reload()
         model.query = ""
         model.selection = nil
+        setup.recheck()   // keeps the "setup isn't finished" banner current
         popover.show(relativeTo: statusItem.button!.bounds, of: statusItem.button!, preferredEdge: .minY)
         popover.contentViewController?.view.window?.makeKey()
         NSApp.activate()
@@ -81,14 +130,37 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 switch result {
                 case .success(let link):
                     Clipboard.copy(link)
+                    if app.bundleIdentifier == Roam.bundleID { self.guardLateRoamCopy(link) }
                     store.add(link)
-                    let warn = link.note.map { " (\($0.prefix(60)))" } ?? ""
-                    self.toast.show("Copied: \(link.title)\(warn)", seconds: warn.isEmpty ? 1.8 : 4)
+                    // The toast truncates in the middle, so the end of the
+                    // note — the reason or the fix — stays visible.
+                    let warn = link.note.map { " (" + $0.components(separatedBy: .newlines).joined(separator: " ") + ")" } ?? ""
+                    self.toast.show("Copied: \(link.title)\(warn)", seconds: warn.isEmpty ? 1.8 : 5)
                 case .failure(let e):
                     NSSound.beep()
                     self.toast.show("umark: \(e)", seconds: 4)
                 }
             }
         }
+    }
+
+    /// Roam can answer the ⌘C from Roam.copyHighlight after umark gave up
+    /// waiting, landing its block copy on top of the link. For a short while,
+    /// put the link back if that happens. Stops at the first change, so a
+    /// copy the user makes afterwards is left alone.
+    private func guardLateRoamCopy(_ link: Link) {
+        let pb = NSPasteboard.general
+        let ours = pb.changeCount
+        func check(_ n: Int) {
+            guard n > 0 else { return }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) {
+                guard pb.changeCount == ours else {
+                    if Roam.block(on: pb) != nil { Clipboard.copy(link) }
+                    return
+                }
+                check(n - 1)
+            }
+        }
+        check(15)
     }
 }

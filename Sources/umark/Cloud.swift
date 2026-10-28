@@ -4,11 +4,15 @@ import Foundation
 /// Talks to each provider with the OAuth token rclone already holds.
 ///
 /// - dropbox:  shared link with audience "no_one" (only people who already
-///             have access — i.e. you); else the owner-only dropbox.com/home URL.
+///             have access — i.e. you).
 /// - onedrive: the item's webUrl (only people it's shared with — you).
 /// - gdrive:   drive.google.com/open?id=… (private unless shared).
-/// - icloud:   no API; caller falls back to a umark:// link.
+///
+/// Other providers (iCloud, Box, …) have no API here. When there's no API or
+/// it fails, the caller keeps the umark:// link.
 enum Cloud {
+    static let providers: Set<String> = ["dropbox", "onedrive", "gdrive"]
+
     static func shareLink(for ref: CloudRef, localPath: String) throws -> String {
         switch ref.provider {
         case "dropbox": return try dropbox(ref)
@@ -42,17 +46,7 @@ enum Cloud {
                 if let url = l["url"] as? String, aud != nil, aud != "public" { return url }
             }
         }
-        return dropboxHome(ref)
-    }
-
-    /// Owner-only dropbox.com view of a file; needs no sharing or API call.
-    static func dropboxHome(_ ref: CloudRef) -> String {
-        let dir = (ref.path as NSString).deletingLastPathComponent
-        let name = (ref.path as NSString).lastPathComponent
-        var c = URLComponents(string: "https://www.dropbox.com/home")!
-        c.percentEncodedPath = "/home" + (dir == "/" ? "" : pathEncode(dir))
-        c.queryItems = [URLQueryItem(name: "preview", value: name)]
-        return c.url!.absoluteString
+        throw CaptureError("Dropbox: \(json["error_summary"] as? String ?? "HTTP \(status)")")
     }
 
     // MARK: OneDrive
@@ -76,6 +70,15 @@ enum Cloud {
         if let id = xattr(localPath, "com.google.drivefs.item-id#S") {
             return "https://drive.google.com/open?id=\(id)"
         }
+        // rclone's drive remote is rooted at My Drive: Shared drives and Other
+        // computers can't be reached by path.
+        let real = URL(fileURLWithPath: localPath).resolvingSymlinksInPath().path
+        let inMyDrive = CloudRoots.all.contains { r in
+            guard r.provider == "gdrive", r.url.lastPathComponent == "My Drive" else { return false }
+            let root = r.url.resolvingSymlinksInPath().path
+            return real == root || real.hasPrefix(root + "/")
+        }
+        guard inMyDrive else { throw CaptureError("Drive for desktop gave no file id, and rclone only reaches My Drive") }
         let remote = try Rclone.remote(type: "drive", provider: "gdrive")
         guard let id = try Rclone.stat(remote, ref.path)["ID"] as? String else {
             throw CaptureError("Drive returned no file id")
@@ -140,8 +143,12 @@ enum Rclone {
         let data = out.fileHandleForReading.readDataToEndOfFile()
         p.waitUntilExit()
         guard p.terminationStatus == 0 else {
+            // The last line is the fatal one; drop its "2026/01/05 09:41:00 CRITICAL: " prefix.
             let msg = String(decoding: err.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
-            throw CaptureError("rclone \(args.first ?? ""): \(msg.trimmingCharacters(in: .whitespacesAndNewlines).suffix(200))")
+            let last = msg.split(whereSeparator: \.isNewline).last.map(String.init) ?? ""
+            let reason = last.replacingOccurrences(of: #"^\d{4}/\d\d/\d\d \d\d:\d\d:\d\d\S* +(?:[A-Z]+ *: *)?"#,
+                                                   with: "", options: .regularExpression)
+            throw CaptureError("rclone \(args.first ?? ""): \(reason.suffix(200))")
         }
         return data
     }

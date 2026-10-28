@@ -1,0 +1,107 @@
+# Working on umark: notes for coding agents
+
+umark is a macOS menu-bar app. Pressing ⌃H copies a link to the most specific item in the front app, and the link is also logged to a history that syncs between Macs. [README.md](README.md) says what it does for users. [INSTALL.md](INSTALL.md) is the install runbook. This file is for changing the code.
+
+## Build and test
+
+```bash
+swift test                          # unit tests; no permissions, apps or network needed (CI runs these)
+                                    # with the Command Line Tools selected, this fails ("Unknown error parsing property list");
+                                    # use: DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer swift test
+./scripts/build.sh --no-install     # build build/umark.app
+./scripts/build.sh                  # build, install to ~/Applications, restart umark
+./scripts/build.sh --zip            # universal build + build/umark.zip (what releases ship)
+~/Applications/umark.app/Contents/MacOS/umark doctor   # the running app's permissions
+```
+
+- **Toolchain:** Swift 6 tools in Swift 5 language mode, macOS 15+. There are no third-party dependencies.
+- **Xcode:** you need a full Xcode, because SwiftUI's macros aren't in the Command Line Tools. `build.sh` finds Xcode on its own; for a bare `swift build` or `swift test`, set `DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer` if `xcode-select -p` points to the Command Line Tools.
+
+## Layout
+
+| File | Role |
+|---|---|
+| `Sources/umark/main.swift` | CLI commands (`doctor`, `settings`, `capture`, `link`, `roam`, `version`); with no arguments, starts the app |
+| `App.swift` | `AppDelegate`: menu-bar item, popover, Settings window, the ⌃H handler (`capture()`), `umark://` URLs, `doctor`/`settings` requests from the CLI |
+| `HotKey.swift` | Carbon global hotkey; needs no permission |
+| `Capture.swift` | `Capture.front(app)` picks a capturer by bundle id and returns `Captured` (`.web`, `.roam` or `.file`). Also Finder, Office, Safari, the generic `AXDocument` capturer, and `TextFragment` |
+| `Chromium.swift` | Chromium browsers and their web apps: the page from Accessibility, JavaScript sent as raw Apple Events to the browser's pid |
+| `Gmail.swift` | open email, else the first checked row (exact id via page JavaScript, else a search link), else the list |
+| `Roam.swift` | Roam desktop: the block being edited (AX), the highlighted block (⌘C, then decode `roam/data`), else the page; plus the in-browser JavaScript |
+| `Notes.swift` | Apple Notes: AppleScript gives the note id; `NoteStore.sqlite` (read-only) gives the uuid and owner for the `applenotes:` link |
+| `Linker.swift` | `Captured` → `Link`: cloud share links, `umark://` fallbacks, resolving `umark://` links |
+| `Cloud.swift` | Dropbox, OneDrive and Google Drive share links using rclone's OAuth tokens |
+| `Config.swift` | `~/.config/umark/config.json`, where the history lives, `CloudRoots` (synced folders and their provider names) |
+| `Store.swift` | `Link`; the history log: append-only JSONL, one file per Mac, merged on read, deletes are tombstones |
+| `Setup.swift` | permission checks, the `status.json` report, `Doctor` |
+| `SettingsView.swift` | the Settings window (`SetupModel` rechecks every 2 s while it's open) |
+| `ListView.swift` | the popover list and the clipboard writer (plain URL + HTML `<a>`) |
+| `AX.swift` | Accessibility helpers, `Script` (NSAppleScript on one serial queue), `CaptureError` |
+| `Toast.swift` | the HUD under the menu bar |
+| `Tests/umarkTests/` | unit tests: pure logic with synthetic fixtures |
+| `extras/hookmark/` | optional AppleScripts for people who also use Hookmark; umark itself never uses Hookmark |
+
+What happens on ⌃H:
+
+1. `HotKey` calls `AppDelegate.capture()`.
+2. That runs `Capture.front(app)` on `Script.queue`.
+3. `Linker.make` turns the result into a `Link`.
+4. Back on the main thread, `Clipboard.copy` runs, `Store.add` logs the link, and the toast shows.
+
+## Rules
+
+- **Links:** a standard link beats a umark link. Use a real URL whenever one exists (web, Gmail, Roam, `applenotes:`, cloud share links). Fall back to `umark://file?root=<provider>&path=<relative>` or `umark://note?id=…` only when there's no real one. Keep old `umark://` links resolving.
+- **History format:** older versions on other Macs read the same JSONL. Add optional fields only, and never rename a `Link.Kind` value.
+- **Threading:** all AppleScript, Accessibility and Apple Event work runs on `Script.queue`, never on the main thread. The UI runs on main.
+- **Targeting processes:** target the process (pid), not the bundle id. `tell application id "com.google.Chrome"` can reach a headless Chrome launched by a test harness.
+- **Accessibility first:** prefer Accessibility over AppleScript where both work. It needs one permission instead of one per app, and it reaches web apps.
+- **Electron and Chromium:** they build their AX tree only after `AXManualAccessibility` is set (`AX.enableWebAccessibility`).
+- **Comments:** they explain *why*, especially the platform quirks. Keep the existing density.
+
+## Testing without harming the user's Mac
+
+The user is usually working while you run things.
+
+- **Never drive their GUI:** no `open -b`/`activate` loops, no synthetic keystrokes (System Events `keystroke`/`key code`, `CGEventPost`), no clicks. Stealing focus has sent the user's typing into their notes. A test that truly needs an app in front is a **[USER]** step: ask them.
+- **Safe to run:**
+  - `swift test`
+  - `umark capture <bundle-id>` against apps that are *not* in front. It doesn't change the app, and Roam's ⌘C path runs only when Roam is in front. But for a file in Dropbox, OneDrive or Google Drive it may create a private share link (ask first, as for `link`), and the first AppleScript to an app can make macOS show an Automation prompt for your terminal.
+  - `umark link <file>`, which may create a private share link if rclone works, so ask first.
+  - `umark doctor`
+- **Permissions:** `capture`, `link` and `roam` run with the caller's permissions (your terminal's), not umark.app's. Only `doctor` reports umark's own.
+- **Checking UI without showing it:** host the SwiftUI view in an `NSHostingView` inside a borderless window that is never ordered front, then `cacheDisplay(in:to:)` it to a PNG. For `SettingsView`, render `.content`.
+- **Fixtures and secrets:** test fixtures must be synthetic. Never commit real note ids, Roam graph names, email ids or file paths. Never print `rclone config dump` or token files.
+
+## Adding support for an app
+
+1. Find out what identifies the item:
+   - Accessibility: `AXDocument`, `AXURL` on an `AXWebArea`, `AXDOMIdentifier`;
+   - AppleScript: check the app's `.sdef`;
+   - a documented URL scheme;
+   - the app's own data.
+
+   Prefer whatever gives a link that opens without umark.
+2. Add a case to `Capture.front` (a new file if it's more than a few lines) that returns `Captured`.
+3. If it uses AppleScript, add the app to `Setup.scripted` so Settings and `doctor` show its Automation permission.
+4. Add tests for any parsing, using synthetic data.
+5. Update the tables in README.md, and INSTALL.md if a new permission is involved.
+
+## Release
+
+1. Bump `CFBundleShortVersionString` (and `CFBundleVersion`) in `Resources/Info.plist`, then commit.
+2. Tag and push:
+
+```bash
+git push origin main && git tag vX.Y.Z && git push origin vX.Y.Z
+```
+
+The `build` workflow then runs the tests, builds a universal app, signs it ad hoc, and publishes `umark.zip` as the GitHub Release for that tag.
+
+## Platform notes
+
+- **Permissions and signatures:** macOS ties permissions to the code signature. A build signed with an Apple Development certificate keeps them across rebuilds. An ad-hoc build doesn't, and the user has to grant them again.
+- **Automation status:** `AEDeterminePermissionToAutomateTarget` can only check an app that is running. It returns -600 otherwise, which umark shows as `not-running`.
+- **Distributed notifications:** they reach an inactive (menu-bar) app only with `suspensionBehavior: .deliverImmediately`.
+- **status.json dates:** `JSONEncoder`'s `.iso8601` drops fractions of a second. Compare report times with a 1 s tolerance.
+- **Roam highlights:** a highlighted ("blue") block can't be seen through Accessibility or roamAlphaAPI. Copying it puts `roam/data` (transit JSON) into the pasteboard's `org.chromium.web-custom-data`.
+- **Notes ids:** `x-coredata://…/ICNote/p<pk>` ids are local to one Mac. The note's `ZIDENTIFIER` and the account's `ZUSERRECORDNAME` make the `applenotes:note/<uuid>?ownerIdentifier=<owner>` link that works on every device.

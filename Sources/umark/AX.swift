@@ -30,17 +30,57 @@ enum AX {
     }
 
     /// Depth-first search, bounded so a huge DOM can't stall the hotkey.
+    /// `prune` stops the walk going below a node that didn't match.
     static func find(_ root: AXUIElement, maxDepth: Int = 60, budget: Int = 20000,
+                     prune: (AXUIElement) -> Bool = { _ in false },
                      _ match: (AXUIElement) -> Bool) -> AXUIElement? {
         var visited = 0
         func walk(_ e: AXUIElement, _ depth: Int) -> AXUIElement? {
             visited += 1
             if visited > budget || depth > maxDepth { return nil }
             if match(e) { return e }
+            if depth > 0 && prune(e) { return nil }
             for c in children(e) { if let hit = walk(c, depth + 1) { return hit } }
             return nil
         }
         return walk(root, 0)
+    }
+
+    /// The page in a browser window. Web pages (http/https/file) beat browser
+    /// UI drawn as web content (Vivaldi's whole UI, DevTools, chrome:// side
+    /// panels); among those, the one holding keyboard focus (split view,
+    /// docked DevTools), then the largest.
+    static func webArea(in window: AXUIElement) -> AXUIElement? {
+        func isPage(_ e: AXUIElement) -> Bool {
+            ["http", "https", "file"].contains(((attr(e, "AXURL") as? URL)?.scheme ?? "").lowercased())
+        }
+        var areas: [AXUIElement] = []
+        // Descend through UI web areas, but not into a page's own iframes.
+        _ = find(window, maxDepth: 60, budget: 8000, prune: { role($0) == "AXWebArea" && isPage($0) }) {
+            if role($0) == "AXWebArea" { areas.append($0) }
+            return false
+        }
+        let pages = areas.filter(isPage)
+        let pool = pages.isEmpty ? areas : pages
+        var pid: pid_t = 0
+        AXUIElementGetPid(window, &pid)
+        if let f = element(app(pid), kAXFocusedUIElementAttribute),
+           let a = ancestor(f, { e in pool.contains { CFEqual($0, e) } }) { return a }
+        func size(_ e: AXUIElement) -> CGFloat {
+            var s = CGSize.zero
+            if let v = attr(e, kAXSizeAttribute) { AXValueGetValue(v as! AXValue, .cgSize, &s) }
+            return s.width * s.height
+        }
+        return pool.max { size($0) < size($1) }
+    }
+
+    /// Text selected in a web page, without needing page JavaScript.
+    static func selectedText(_ webArea: AXUIElement) -> String? {
+        guard let range = attr(webArea, "AXSelectedTextMarkerRange") else { return nil }
+        var v: AnyObject?
+        guard AXUIElementCopyParameterizedAttributeValue(webArea, "AXStringForTextMarkerRange" as CFString, range, &v) == .success
+        else { return nil }
+        return v as? String
     }
 
     static func ancestor(_ e: AXUIElement, _ match: (AXUIElement) -> Bool) -> AXUIElement? {

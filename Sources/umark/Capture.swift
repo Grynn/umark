@@ -2,32 +2,28 @@ import AppKit
 
 /// What the front app is showing, before it becomes a Link.
 enum Captured {
-    case web(url: String, title: String)
+    case web(url: String, title: String, note: String? = nil)
     case roam(url: String, title: String)
     case file(path: String, title: String)
 }
 
 /// Must be called on Script.queue (AppleScript + AX can block).
 enum Capture {
-    static let chromium: Set<String> = [
-        "com.google.Chrome", "com.google.Chrome.beta", "com.google.Chrome.canary",
-        "company.thebrowser.Browser", "com.microsoft.edgemac", "com.brave.Browser",
-        "com.vivaldi.Vivaldi",
-    ]
     static let safari: Set<String> = ["com.apple.Safari", "com.apple.SafariTechnologyPreview"]
 
     static func front(_ app: NSRunningApplication) throws -> Captured {
         let bid = app.bundleIdentifier ?? ""
         switch bid {
         case "com.apple.finder": return try finder()
+        case Notes.bundleID: return try Notes.capture()
         case Roam.bundleID:
             let r = Roam.link(try Roam.captureDesktop(pid: app.processIdentifier))
             return .roam(url: r.url, title: r.title)
         case "com.microsoft.Word": return try office(bid, doc: "active document")
         case "com.microsoft.Excel": return try excel()
         case "com.microsoft.Powerpoint": return try office(bid, doc: "active presentation")
-        case _ where chromium.contains(bid): return try browser(bid, chromium: true)
-        case _ where safari.contains(bid): return try browser(bid, chromium: false)
+        case _ where Chromium.browserBundleID(bid) != nil: return try chromium(app)
+        case _ where safari.contains(bid): return try safari(app)
         default: return try generic(app)
         }
     }
@@ -73,23 +69,32 @@ enum Capture {
 
     // MARK: Browsers
 
-    static func browser(_ bid: String, chromium: Bool) throws -> Captured {
-        let tab = chromium ? "active tab of front window" : "current tab of front window"
-        let titleProp = chromium ? "title" : "name"
+    static func chromium(_ app: NSRunningApplication) throws -> Captured {
+        let page = try Chromium.page(app)
+        return browser(url: page.url, title: page.title, webArea: page.webArea) { try Chromium.js(page, $0) }
+    }
+
+    static func safari(_ app: NSRunningApplication) throws -> Captured {
+        let bid = app.bundleIdentifier ?? ""
+        let tab = "current tab of front window"
         let r = try Script.runList("""
-        tell application id "\(bid)" to return {URL of \(tab), \(titleProp) of \(tab)}
+        tell application id "\(bid)" to return {URL of \(tab), name of \(tab)}
         """)
         guard r.count == 2, !r[0].isEmpty else { throw CaptureError("no browser tab") }
-        let url = r[0], title = r[1]
-
-        // JavaScript from Apple Events is opt-in per browser; without it we
-        // still have the URL, just no highlight / Roam block.
-        func js(_ code: String) -> String? {
-            let call = chromium
-                ? "tell application id \"\(bid)\" to execute \(tab) javascript \(Script.quote(code))"
-                : "tell application id \"\(bid)\" to do JavaScript \(Script.quote(code)) in \(tab)"
-            return try? Script.run(call)
+        let webArea = AX.focusedWindow(app.processIdentifier).flatMap(AX.webArea)
+        return browser(url: r[0], title: r[1], webArea: webArea) {
+            try Script.run("tell application id \"\(bid)\" to do JavaScript \(Script.quote($0)) in \(tab)")
         }
+    }
+
+    /// `js` runs page JavaScript. It is opt-in per browser ("Allow JavaScript
+    /// from Apple Events"); without it we still have the URL, the AX selection
+    /// and Gmail's open email, just no Roam block or exact Gmail row link.
+    static func browser(url: String, title: String, webArea: AXUIElement?,
+                        js run: (String) throws -> String) -> Captured {
+        func js(_ code: String) -> String? { try? run(code) }
+
+        if Gmail.matches(url) { return Gmail.capture(url: url, title: title, webArea: webArea, js: run) }
 
         if url.hasPrefix("https://roamresearch.com/#/app/") {
             var t = Roam.Target(pageURL: url, pageTitle: title)
@@ -102,7 +107,8 @@ enum Capture {
             return .roam(url: l.url, title: l.title)
         }
 
-        if let sel = js("window.getSelection().toString()"), let frag = TextFragment.make(sel) {
+        if let sel = webArea.flatMap(AX.selectedText) ?? js("window.getSelection().toString()"),
+           let frag = TextFragment.make(sel) {
             return .web(url: TextFragment.append(frag, to: url), title: title)
         }
         return .web(url: url, title: title)

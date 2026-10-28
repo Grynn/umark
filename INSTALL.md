@@ -1,0 +1,218 @@
+# Installing umark: a runbook for agents
+
+This is for an AI coding agent (Claude Code, Codex, Cursor, …) installing umark on a user's Mac. People can follow it too.
+
+Each step says what to run, what success looks like, and when to stop and hand over to the user. Steps marked **[USER]** need a person, because macOS only lets the person at the Mac grant permissions.
+
+umark is a menu-bar app. Pressing ⌃H in any app copies a link to what's open there. [README.md](README.md) explains it.
+
+## Rules for agents
+
+1. **Don't drive the GUI.**
+   - Don't click in System Settings or permission dialogs.
+   - Don't send keystrokes to other apps or `activate` them.
+   - Don't bring apps to the front, especially in a loop. The user may be typing, and anything that takes focus sends their keystrokes into the wrong app.
+2. **Check permissions with `umark doctor`, nothing else.** A permission check run in your own shell reports *your* terminal's permissions, not umark's. `doctor` asks the running umark app.
+3. **Never print secrets.** `rclone config dump`, `~/.config/rclone/rclone.conf` and rclone's output may contain OAuth tokens.
+4. **Ask before anything that leaves the Mac.** That means `umark link`, or `umark capture` on a file in Dropbox, OneDrive or Google Drive. These look the file up with the provider, and for Dropbox they create a private share link (only the user can open it). Tell the user first.
+5. **Report back.** At the end, summarize what's installed, what `umark doctor` says, and which [USER] steps remain.
+6. **Warn before focus changes.**
+   - `umark settings` brings umark's Settings window to the front. Tell the user first and wait for them to say go.
+   - Starting umark (`./scripts/build.sh`, or `open -g`) doesn't take focus. While Accessibility is missing it shows the Settings window behind the user's work, so tell them to expect it.
+
+Each code block below is self-contained: run it as one shell call. umark's command-line tool is the app binary, `~/Applications/umark.app/Contents/MacOS/umark`.
+
+## 1. Check the Mac
+
+```bash
+sw_vers -productVersion            # must be 15.0 or later
+xcode-select -p; ls -d /Applications/Xcode*.app 2>/dev/null
+git --version
+```
+
+- **macOS older than 15:** stop. umark can't run there. Tell the user.
+- **An `Xcode*.app` exists:** use option A (build from source). This is preferred. `build.sh` finds Xcode in `/Applications` even when `xcode-select` points to the Command Line Tools.
+- **No Xcode:** use option B (release zip) if a release exists, or ask the user to install Xcode from the App Store.
+
+## 2. Install
+
+### Option A: build from source
+
+```bash
+git clone https://github.com/Grynn/umark.git ~/src/umark   # any folder the user keeps code in
+cd ~/src/umark
+./scripts/build.sh
+```
+
+**Success:** exit status 0, and the output contains `installed …/Applications/umark.app`. The script stops any running umark, builds, signs, installs to `~/Applications/umark.app` and starts it in the background. Tell the user to expect umark's Settings window (rule 6).
+
+| If you see | Do this |
+|---|---|
+| `Xcode not found` | **[USER]** Install Xcode from the App Store and open it once to finish setup. Then rerun. |
+| `You have not agreed to the Xcode license` | **[USER]** Run `sudo xcodebuild -license accept` (needs their password). Then rerun. |
+| `signed: ad hoc` | Fine. The user has no Apple Development certificate, so macOS will ask for permissions again after each rebuild. To avoid that, **[USER]** signs in to Xcode › Settings › Accounts with an Apple ID and creates an "Apple Development" certificate. |
+
+### Option B: download a release
+
+Releases are built by GitHub Actions from this repository.
+
+```bash
+gh release list --repo Grynn/umark --limit 1     # empty means no release yet: use option A
+mkdir -p /tmp/umark-dl && cd /tmp/umark-dl
+gh release download --repo Grynn/umark --pattern umark.zip --clobber
+# without gh, once the repository is public: curl -fLO https://github.com/Grynn/umark/releases/latest/download/umark.zip
+pkill -x umark; rm -rf ~/Applications/umark.app
+mkdir -p ~/Applications && ditto -x -k umark.zip ~/Applications/
+xattr -dr com.apple.quarantine ~/Applications/umark.app
+open -g ~/Applications/umark.app
+```
+
+Release builds are universal (Apple silicon and Intel). CI has no Apple Developer ID, so they're signed ad hoc and not notarized. If the zip picked up macOS's quarantine flag (browsers and some apps add it), macOS refuses to open the app. The `xattr` step removes that flag, and does nothing when it isn't there. Tell the user why you ran it.
+
+**Success** for both options:
+
+```bash
+pgrep -x umark >/dev/null && echo running
+~/Applications/umark.app/Contents/MacOS/umark version
+```
+
+The link icon is now in the menu bar.
+
+## 3. Grant permissions [USER]
+
+While Accessibility is missing, umark shows its **Settings** window when it starts, without taking focus. If the user can't see it, ask them to click the menu-bar link icon and then the gear. Run `~/Applications/umark.app/Contents/MacOS/umark settings` only after telling them, because it brings the window to the front. The window lists every permission with its live status and a button that opens the right System Settings page.
+
+Tell the user, in this order:
+
+1. **Accessibility** (required). In umark Settings, click *Request Access*. Then, in System Settings › Privacy & Security › Accessibility, turn on **umark**.
+2. **Automation** (per app, as needed). macOS asks once per app, the first time umark talks to it. To get these out of the way now, click **Ask** next to each app they use. The useful ones:
+   - Finder, for file links;
+   - System Events, for highlighted Roam blocks;
+   - Notes;
+   - Safari;
+   - Word, Excel and PowerPoint;
+   - Chrome, Arc, Edge, Brave or Vivaldi, but only together with item 4 (page JavaScript).
+
+   If they previously clicked "Don't Allow": System Settings › Privacy & Security › Automation › umark.
+3. **Full Disk Access** (optional, for Apple Notes links that open on every device). In umark Settings, click *Open System Settings*, then **+**, choose `~/Applications/umark.app` (or drag it in from the Finder window *Show umark in Finder* opens), and turn it on. Without it, Notes links open only on this Mac.
+4. **Allow JavaScript from Apple Events** (optional, a browser setting). It's for exact links to emails checked in Gmail's list and for Roam blocks in browser tabs. It also needs Automation for that browser (item 2).
+   - Chrome, Edge, Brave, Vivaldi: View › Developer › Allow JavaScript from Apple Events.
+   - Safari: Develop › Allow JavaScript from Apple Events (Develop needs Safari › Settings › Advanced › Show features for web developers).
+
+Then stop and wait for the user to say they're done. Or check quietly, without bringing anything to the front:
+
+```bash
+for i in $(seq 60); do ~/Applications/umark.app/Contents/MacOS/umark doctor >/dev/null && break; sleep 5; done
+```
+
+Never rerun `umark settings` in a loop. Then check:
+
+```bash
+~/Applications/umark.app/Contents/MacOS/umark doctor          # readable report
+~/Applications/umark.app/Contents/MacOS/umark doctor --json   # the same as JSON; see "Reference" below
+echo $?              # 0 ready, 1 a required item is missing, 2 umark isn't running
+```
+
+**Ready** means `READY` / exit status 0: the hotkey is registered and Accessibility is granted. Other items are optional. Ask which of those apps the user actually uses, and relay only those hints (the `→` lines).
+
+## 4. Try it [USER]
+
+Ask the user to:
+
+1. select a file in Finder and press **⌃H**. A toast "Copied: <file name>" appears under the menu bar.
+2. paste into any text field. A link appears.
+
+You can read what was copied with `pbpaste`, but only after they've pressed ⌃H.
+
+`~/Applications/umark.app/Contents/MacOS/umark capture com.apple.finder` prints the link ⌃H would make in Finder. It runs with your permissions, not umark's, so it checks the logic, not the setup. Ask the user first: macOS may show an Automation prompt for your terminal, and if the selected file is in Dropbox or OneDrive it creates a private share link.
+
+## 5. Optional: private share links for cloud files
+
+Without this, files in Dropbox or OneDrive get `umark://` links, which open on the user's own Macs.
+
+```bash
+brew install rclone                      # or https://rclone.org/install/
+rclone listremotes                       # existing remotes, names only (safe to print)
+```
+
+**[USER]** runs `rclone config` in their terminal and creates a `dropbox` and/or `onedrive` remote at the drive root. Logging in opens a browser. It's interactive, so let them drive it. Google Drive needs no setup if Drive for desktop is installed.
+
+Check: in `~/Applications/umark.app/Contents/MacOS/umark doctor`, the `rclone (cloud share links)` line starts with `ok`, and the line under it gives rclone's path and remote names. In `--json`, the check with id `rclone` has state `ok` and a `detail`. To test, ask the user first, because this creates a private share link in their Dropbox:
+
+```bash
+~/Applications/umark.app/Contents/MacOS/umark link "$HOME/Library/CloudStorage/Dropbox/<some file>"   # expect https://www.dropbox.com/scl/fi/…
+```
+
+If it prints a `umark://` link with a `note:` about a failed share link, follow the note. The usual fix is `rclone config reconnect <remote>:`, which **[USER]** runs because it opens a browser login.
+
+When there are several remotes of one type, name the right one in `~/.config/umark/config.json`:
+
+```json
+{ "remotes": { "dropbox": "<remote name>", "onedrive": "<remote name>" } }
+```
+
+## 6. Optional: start at login [USER]
+
+umark Settings › General › **Launch at login**.
+
+## Update
+
+- **From source:** run `cd ~/src/umark && git pull && ./scripts/build.sh`.
+- **From a release:** repeat option B.
+
+Permissions carry over when the app is signed by the same Apple Development certificate as before. Otherwise **[USER]** grants them again, and `umark doctor` shows which.
+
+## Uninstall
+
+```bash
+pkill -x umark
+rm -rf ~/Applications/umark.app "$HOME/Library/Application Support/umark"
+tccutil reset All com.vishal.umark      # forget umark's permissions
+```
+
+The link history is left alone, because it's the user's data. It's in `Dropbox/Apps/umark/` or `iCloud Drive/umark/`. If umark was set to launch at login, **[USER]** removes it in System Settings › General › Login Items.
+
+## Troubleshooting
+
+| Symptom | Check | Fix |
+|---|---|---|
+| ⌃H does nothing | `~/Applications/umark.app/Contents/MacOS/umark doctor`: hotkey and Accessibility | **[USER]** grants Accessibility. If another app also uses ⌃H (Hookmark does by default), **[USER]** changes that app's shortcut. |
+| Toast says an app "isn't allowed" or "Not authorized to send Apple events" | Automation row for that app in `doctor` | **[USER]** clicks Ask in Settings, or turns the app on under Privacy & Security › Automation › umark |
+| Roam links the page, not the highlighted block | Automation › System Events in `doctor` | **[USER]** clicks Ask next to System Events |
+| Notes links are `umark://note?…` | Full Disk Access in `doctor` | **[USER]** adds umark to Full Disk Access |
+| Gmail links are `#search/…`, not exact | the browser's JavaScript setting, and that browser's Automation row in `doctor` | **[USER]** enables *Allow JavaScript from Apple Events* and clicks Ask next to the browser in umark Settings |
+| Dropbox or OneDrive files get `umark://` links | the `note:` from `~/Applications/umark.app/Contents/MacOS/umark link <file>` | install or reconnect rclone (step 5) |
+| `doctor` exits 2, "umark isn't running" | `pgrep -x umark` | Tell the user (rule 6), then `open -g ~/Applications/umark.app`. If it quits again at once, run `~/Applications/umark.app/Contents/MacOS/umark link "$HOME"` (it doesn't start the app) and read the error. `no Dropbox or iCloud Drive folder found` → create `~/.config/umark/config.json` with `{ "store": "~/<a folder for the history>" }`. `bad …/config.json` → fix or delete that file. |
+| `doctor` exits 2, "umark didn't answer" | an older umark is still running | Tell the user (rule 6), then `pkill -x umark; sleep 1; open -g ~/Applications/umark.app` and rerun doctor |
+| Settings shows a permission as granted but the toast says it isn't | the app was rebuilt with a different signature | **[USER]** turns the permission off and on again in System Settings, or `tccutil reset All com.vishal.umark`, then grants it again |
+
+## Reference: `umark doctor --json`
+
+```jsonc
+{
+  "version": "0.2.0",
+  "app": "/Users/<user>/Applications/umark.app",
+  "pid": 12345,
+  "checked": "2026-10-29T05:00:00Z",
+  "ready": true,                       // every required check is "ok"
+  "store": "/Users/<user>/Library/CloudStorage/Dropbox/Apps/umark",
+  "checks": [
+    {
+      "id": "accessibility",           // also: hotkey, automation:<bundle id>, full-disk-access, browser-javascript, rclone
+      "name": "Accessibility",
+      "state": "ok",                   // ok | missing | not-asked | not-running | info
+      "required": true,
+      "purpose": "…what it's for…",
+      "fix": "…what to do while it isn't ok…",
+      "detail": "…extra facts, when there are any (rclone: path and remotes)…"
+    }
+  ],
+  "request": "…"                       // the doctor request this report answers
+}
+```
+
+States:
+
+- `not-asked`: macOS hasn't asked the user about that app yet.
+- `not-running`: macOS can only check Automation while that app is running; the Ask button starts it hidden.
+- `info`: nothing umark can check, such as a browser setting.

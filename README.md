@@ -1,61 +1,156 @@
 # umark
 
-A small menu-bar app: press **⌃H** anywhere and it copies a link to the most specific thing in the front app, then logs it to a list that syncs between Macs.
+**Press ⌃H in any Mac app to copy a link to exactly what you're looking at.** That might be the file in Finder, the email in Gmail, the block in Roam, the note in Apple Notes, or the sentence you selected on a web page.
 
-| Front app | Link |
+umark is a free, open-source app in the spirit of [Hookmark](https://hookproductivity.com). It lives in the menu bar, and it copies standard links that keep working on your other devices, even where umark isn't installed.
+
+> **Installing?** The easiest way is to give this to your coding agent (Claude Code, Codex, Cursor, …):
+>
+> *Install umark from https://github.com/Grynn/umark by following its INSTALL.md.*
+>
+> [INSTALL.md](INSTALL.md) is written for agents. It runs the install and checks it, and it tells you which steps only you can do, such as granting macOS permissions. To do it by hand, see [Install](#install).
+
+## What it does
+
+Press **⌃H** (Control-H). umark works out the most specific thing in the front app and copies a link to it. A small toast confirms what was copied, and the link goes into a searchable list in the menu bar.
+
+| Front app | What ⌃H links to |
 |---|---|
-| Finder | the single selected item, else the front window's folder (same rule as Hookmark) |
-| Chrome / Arc / Edge / Brave / Safari | tab URL; with text selected, a `#:~:text=` link to the highlight |
-| Roam Research (app or browser tab) | block being edited or highlighted, else the page; Daily Notes → today's page |
-| Word / Excel / PowerPoint | the open document (Excel adds the sheet name to the title) |
-| anything else | the focused window's document (`AXDocument`), if it has one |
+| **Finder** | the selected file or folder; with nothing or several items selected, the front window's folder (the Desktop if no window is open) |
+| **Chrome, Arc, Edge, Brave, Vivaldi** (and web apps installed from them) | the page. If you selected text, a link that jumps to that text (`#:~:text=…`) |
+| **Safari** | the page. If you selected text, a link that jumps to that text |
+| **Gmail**, in a browser tab or a web app installed from Chrome, Arc, Edge, Brave or Vivaldi | the open email; else the first email you checked in the list; else the list |
+| **Roam Research**, desktop app or browser tab | the block you're editing or have highlighted; else the page. Daily Notes links to today's page |
+| **Apple Notes** | the selected note, as the same `applenotes:` link Notes itself uses. That needs Full Disk Access and an iCloud note; otherwise you get a `umark://note` link that opens on this Mac |
+| **Word, Excel, PowerPoint** | the open document (Excel adds the sheet name to the title) |
+| **Any other app** | the document in the front window, if the app reports one |
 
-Files then become the most portable link available:
+Paste the link anywhere. Plain-text fields get the URL. Rich-text apps (Roam, Notes, Mail, Google Docs, …) get a link with a readable title.
 
-- **Dropbox**: a shared link with audience *no one* (only people who already have access, which is just you). This goes through the rclone `dropbox` remote. If that fails, umark uses the owner-only `dropbox.com/home/…?preview=` URL.
-- **OneDrive**: the item's `webUrl` (only you can open it). Needs an rclone `onedrive` remote.
-- **Google Drive**: `drive.google.com/open?id=…`. The id comes from Drive for desktop's xattr, or from rclone.
-- **iCloud Drive or local-only files**: `umark://file?root=icloud&path=/…`, which umark opens on any Mac that has the same folder synced.
+## Why umark
 
-Only the plain URL goes on the clipboard. umark also adds an HTML `<a>` with the title, so pasting into Roam, Mail or Notes gives a titled link.
+Hookmark pioneered "copy a link to whatever you're looking at" on the Mac, and it's an excellent app. umark takes the same idea in a different direction:
+
+- **Free and open source.** MIT licensed.
+- **Standard links first.** When something already has a real link, umark copies that link:
+  - web URLs, including links to selected text
+  - Roam block URLs
+  - Gmail thread URLs
+  - Apple Notes `applenotes:` links
+  - private Dropbox, OneDrive and Google Drive share links
+
+  These open on any of your devices, with or without umark.
+- **Readable fallback links.** Some things have no real link, such as files in iCloud Drive or on your disk. Only then does umark make its own `umark://file?root=dropbox&path=/Projects/plan.pdf` link. The path is relative to the synced folder, so the link opens on every Mac where umark is installed and that folder syncs.
+- **Your data stays yours.** Link history is plain [JSON Lines](https://jsonlines.org) in your own Dropbox or iCloud Drive, one file per Mac. There's no account, no server and no telemetry.
+- **Small and native.** One Swift binary in the menu bar.
+
+**umark is not affiliated with Hookmark or CogSci Apps.** It doesn't use Hookmark, Hookmark's `hook://` links, its database or any of its file formats, and it doesn't need Hookmark installed. If you use both, the optional scripts in [`extras/hookmark/`](extras/hookmark/) let Hookmark link Roam blocks through umark.
 
 ## Install
 
+You need macOS 15 or later.
+
+**Build from source (needs Xcode).** This is the way to install today:
+
 ```bash
+git clone https://github.com/Grynn/umark.git
+cd umark
 ./scripts/build.sh
 ```
 
-This builds with Xcode's toolchain and signs with your Apple Development identity, so permissions survive rebuilds. It then installs to `~/Applications/umark.app` and launches it. Turn on **Launch at login** from the popover.
+This builds the app, installs it to `~/Applications/umark.app` and starts it. Look for the link icon in the menu bar. If you have an Apple Development certificate (any Apple ID can make one in Xcode), the script signs with it and macOS keeps umark's permissions when you rebuild.
 
-The first time you use it, grant:
-- **Accessibility**, for Roam and for other apps' documents.
-- **Automation** for Finder, the browsers and Office. You get one prompt per app the first time you link from it.
-- **Allow JavaScript from Apple Events**, only if you want highlight links and Roam blocks from browser tabs. In Chrome it's under View › Developer; in Safari it's under Develop.
+**Download a release (no Xcode).** Once [Releases](https://github.com/Grynn/umark/releases) has a build, download `umark.zip`, unzip it into `~/Applications`, and follow [INSTALL.md](INSTALL.md#option-b-download-a-release). Release builds aren't notarized by Apple, so macOS needs one extra step to open them, which INSTALL.md covers.
 
-### ⌃H conflicts
-- Hookmark's "Copy link" hotkey is also ⌃H. Rebind or clear it in Hookmark › Settings, or the two will fight over the key.
-- ⌃H is also backspace in terminals and Emacs. A global hotkey takes it from them.
+**Then grant permissions.** While Accessibility is missing, umark opens its **Settings** window when it starts (without taking focus). The window lists each macOS permission, what it's for and whether it's granted. It has buttons that open the right page of System Settings, and it updates as you flip switches. You can open it later from the gear in the menu-bar list. **Accessibility** is the only permission umark requires; grant the others when you want those features.
 
-## Storage
+| Permission | Used for |
+|---|---|
+| Accessibility (required) | reading the page in Chrome and web apps, the block in Roam, and other apps' documents |
+| Automation, per app | asking Finder, Safari, Notes, Word, Excel or PowerPoint what's open; running page JavaScript in Chrome, Arc, Edge, Brave or Vivaldi; System Events copies highlighted Roam blocks. macOS asks once per app |
+| Full Disk Access (optional) | Apple Notes links that open on every device. Notes keeps the note's iCloud id in its own database |
+| Allow JavaScript from Apple Events (optional, browser setting) | exact links for emails you check in Gmail's list, and Roam blocks in browser tabs. Also needs Automation for that browser |
 
-Links are stored in `~/Library/CloudStorage/Dropbox/Apps/umark/links-<Mac name>.jsonl`, or in iCloud Drive's `umark/` folder when there's no Dropbox. The log is append-only and each Mac writes only its own file, so sync never conflicts. Readers merge all the files.
-
-`~/.config/umark/config.json` is optional:
-
-```json
-{ "store": "~/somewhere/synced", "remotes": { "dropbox": "dbx", "onedrive": "od" } }
-```
-
-If you leave out `remotes`, umark uses the only rclone remote of each type, provided it is rooted at the drive root.
-
-## CLI
+To check everything from a terminal (or have your agent check it):
 
 ```bash
-~/Applications/umark.app/Contents/MacOS/umark roam                # Roam page/block as [title](url)
-~/Applications/umark.app/Contents/MacOS/umark capture <bundle-id> # what ⌃H would produce for that app
-~/Applications/umark.app/Contents/MacOS/umark link <path>         # link a file (cloud share link if possible)
+~/Applications/umark.app/Contents/MacOS/umark doctor
 ```
 
-## Hookmark script for Roam
+## Using it
 
-`hookmark/roam-get-address.applescript` and `roam-get-name.applescript` add Roam support to Hookmark. Paste them into Hookmark › Settings › Scripts › add *Roam Research* › **Get Address** / **Get Name**. They call `umark roam`, so umark.app must be installed.
+- **⌃H** copies a link. If there was a problem, the toast says what went wrong and how to fix it.
+- **Click the menu-bar icon** for your recent links:
+  - search, then double-click or press Return to open a link;
+  - right-click to copy a link as Markdown, reveal a file in Finder, or delete a link;
+  - the gear opens Settings.
+- **Links between Macs:** a `umark://` link opens the same file on any of your Macs that has umark and syncs that folder.
+
+## Files in cloud folders
+
+For a file inside a synced cloud folder, umark makes the most portable link it can:
+
+| Folder | Link |
+|---|---|
+| Dropbox | a shared link with audience *no one*, so only people who already have access (you) can open it |
+| OneDrive | the file's web link, which only you can open unless you've shared it |
+| Google Drive | `drive.google.com/open?id=…`, which is private unless you've shared it |
+| iCloud Drive, apps' iCloud folders (e.g. Obsidian vaults), Box, Proton Drive and other `~/Library/CloudStorage` folders | `umark://file?root=<provider>&path=…` |
+| anywhere else | `umark://file?path=/full/path` |
+
+Dropbox and OneDrive links are made through [rclone](https://rclone.org), which logs in to your account once (`brew install rclone`, then `rclone config`). Google Drive links come from Drive for desktop; rclone is needed only for files Drive for desktop has no id for. umark uses rclone's login and stores no passwords of its own. If rclone is missing or a share link fails, umark copies the `umark://` link instead, and the toast says why.
+
+## Where things are kept
+
+| What | Where |
+|---|---|
+| The app | `~/Applications/umark.app` |
+| Link history | `Dropbox/Apps/umark/links-<Mac name>.jsonl`, or `iCloud Drive/umark/` if you don't have Dropbox. With neither, set `store` in the optional settings, or umark won't start |
+| Last permission check (for `umark doctor`) | `~/Library/Application Support/umark/status.json` |
+| Optional settings | `~/.config/umark/config.json` |
+
+Each Mac appends only to its own history file, so syncing never conflicts. The list merges all the files. Optional settings look like this:
+
+```json
+{ "store": "~/somewhere/synced", "remotes": { "dropbox": "dbx", "onedrive": "od", "gdrive": "gd" } }
+```
+
+`store` moves the history. `remotes` picks which rclone remote to use when you have more than one of a type.
+
+## Privacy
+
+- umark reads only what ⌃H needs from the front app, using Accessibility or Apple Events.
+- For Notes links, it opens Notes' database read-only and reads two values: the selected note's id and its owner.
+- It goes online only for files in Dropbox, OneDrive or Google Drive, to look the file up and, for Dropbox, create a private share link. That goes through rclone and the provider's API, using your rclone login.
+- To get a highlighted Roam block, it sends ⌘C to Roam, reads the block id from the clipboard, and then puts your clipboard back.
+- Nothing else leaves your Mac. There's no analytics.
+
+## Command line
+
+The app binary doubles as a command-line tool, for scripts and agents:
+
+```bash
+U=~/Applications/umark.app/Contents/MacOS/umark
+$U doctor [--json]          # permissions and setup of the running app (exit 0 ready, 1 not ready, 2 not running)
+$U settings                 # open the Settings window
+$U capture [bundle-id]      # print the link ⌃H would make for the front (or named) app
+$U link <path>              # print the link for a file
+$U roam                     # print the link for the front Roam window
+$U version
+```
+
+`capture`, `link` and `roam` run with the permissions of whatever runs them (your terminal or your agent), not umark's own. `doctor` asks the running app, so it always reports umark's own permissions.
+
+## Limitations
+
+- The hotkey is fixed at ⌃H. In terminals and Emacs, ⌃H means backspace, and umark takes it from them. Hookmark also uses ⌃H by default, so change Hookmark's shortcut if you use both.
+- Release builds are signed ad hoc. macOS may ask for permissions again after you update.
+- Gmail and Roam-in-browser features that need page JavaScript stay off until you enable *Allow JavaScript from Apple Events* in your browser. Until then you get a search link (Gmail) or the page link (Roam).
+
+## Contributing
+
+[AGENTS.md](AGENTS.md) explains how the code is laid out, how to build and test it, and how to add support for a new app. It's written so a coding agent can work on umark without extra context. The workflow in `.github/workflows/build.yml` runs the tests and builds the app on GitHub.
+
+## License
+
+[MIT](LICENSE). Use it, change it, ship it.

@@ -10,5 +10,11 @@ let package = Package(
             path: "Sources/umark",
             swiftSettings: [.swiftLanguageMode(.v5)]
         ),
+        .testTarget(
+            name: "umarkTests",
+            dependencies: ["umark"],
+            path: "Tests/umarkTests",
+            swiftSettings: [.swiftLanguageMode(.v5)]
+        ),
     ]
 )

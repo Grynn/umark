@@ -51,24 +51,42 @@ struct CloudRoot {
 }
 
 enum CloudRoots {
+    /// Earlier roots win when roots nest (My Drive inside the Google Drive
+    /// account folder, CloudDocs inside Mobile Documents).
     static let all: [CloudRoot] = {
         var roots: [CloudRoot] = []
         let fm = FileManager.default
         let cs = Config.home.appendingPathComponent("Library/CloudStorage")
-        for name in (try? fm.contentsOfDirectory(atPath: cs.path)) ?? [] {
+        for name in ((try? fm.contentsOfDirectory(atPath: cs.path)) ?? []).sorted() {
             let u = cs.appendingPathComponent(name)
-            if name == "Dropbox" || name.hasPrefix("Dropbox-") || name.hasPrefix("Dropbox (") {
-                roots.append(CloudRoot(provider: "dropbox", url: u))
-            } else if name.hasPrefix("OneDrive") {
-                roots.append(CloudRoot(provider: "onedrive", url: u))
-            } else if name.hasPrefix("GoogleDrive-") {
-                roots.append(CloudRoot(provider: "gdrive", url: u.appendingPathComponent("My Drive")))
+            // Stale File Provider domains linger as unreadable folders.
+            guard (try? fm.contentsOfDirectory(atPath: u.path)) != nil, let provider = provider(forCloudStorage: name)
+            else { continue }
+            if provider == "gdrive" {
+                roots.append(CloudRoot(provider: provider, url: u.appendingPathComponent("My Drive")))
             }
+            // For Google Drive: Shared drives and Other computers, beside My Drive.
+            roots.append(CloudRoot(provider: provider, url: u))
         }
-        let icloud = Config.home.appendingPathComponent("Library/Mobile Documents/com~apple~CloudDocs")
+        let mobile = Config.home.appendingPathComponent("Library/Mobile Documents")
+        let icloud = mobile.appendingPathComponent("com~apple~CloudDocs")
         if fm.fileExists(atPath: icloud.path) { roots.append(CloudRoot(provider: "icloud", url: icloud)) }
+        // Apps' own iCloud folders: Obsidian vaults, iA Writer, …
+        if fm.fileExists(atPath: mobile.path) { roots.append(CloudRoot(provider: "icloudapps", url: mobile)) }
         return roots
     }()
+
+    /// Provider for a folder in ~/Library/CloudStorage: the known ones by
+    /// name, others (Box-Box, ProtonDrive-…, SynologyDrive-…) by the part
+    /// before the first "-". iCloud Drive's real root is Mobile Documents.
+    static func provider(forCloudStorage name: String) -> String? {
+        if name.hasPrefix(".") || name.hasPrefix("iCloudDrive") { return nil }
+        if name == "Dropbox" || name.hasPrefix("Dropbox-") || name.hasPrefix("Dropbox (") { return "dropbox" }
+        if name.hasPrefix("OneDrive") { return "onedrive" }
+        if name.hasPrefix("GoogleDrive-") { return "gdrive" }
+        let p = String(name.prefix { $0 != "-" }).lowercased().filter { $0.isLetter || $0.isNumber }
+        return p.isEmpty ? nil : p
+    }
 
     /// Map an absolute path to (provider, root-relative path).
     static func ref(for path: String) -> CloudRef? {

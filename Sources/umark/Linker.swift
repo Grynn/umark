@@ -9,8 +9,8 @@ enum Linker {
                         app: app.bundleIdentifier ?? "", appName: app.localizedName ?? "",
                         title: "", url: "", kind: .web)
         switch c {
-        case let .web(url, title):
-            link.url = url; link.title = title
+        case let .web(url, title, note):
+            link.url = url; link.title = title; link.note = note
         case let .roam(url, title):
             link.url = url; link.title = title; link.kind = .roam
         case let .file(path, title):
@@ -23,17 +23,15 @@ enum Linker {
             if let ref = link.cloud {
                 if let cached = store.existingShare(for: ref) {
                     link.url = cached; link.kind = .cloud
-                } else if ref.provider != "icloud" {
+                } else if Cloud.providers.contains(ref.provider) {
                     progress("Creating \(ref.provider) link…")
                     do {
                         link.url = try Cloud.shareLink(for: ref, localPath: path)
                         link.kind = .cloud
                     } catch {
-                        link.note = "share link failed: \(error)"
-                        if ref.provider == "dropbox" {
-                            link.url = Cloud.dropboxHome(ref)
-                            link.kind = .cloud
-                        }
+                        // Keep the umark:// link, as for iCloud: it opens the
+                        // file on any Mac that syncs the same folder.
+                        link.note = "share link failed, copied umark:// link: \(error)"
                     }
                 }
             }
