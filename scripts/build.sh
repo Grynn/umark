@@ -29,10 +29,21 @@ fi
 [[ -n "${DEVELOPER_DIR:-}" ]] || die "Xcode not found. Install Xcode from the App Store (the Command Line Tools alone can't build umark), or set DEVELOPER_DIR."
 echo "using $DEVELOPER_DIR"
 
-ARCHS=()
-[[ "$mode" == "--zip" ]] && ARCHS=(--arch arm64 --arch x86_64)
-swift build -c release ${ARCHS[@]+"${ARCHS[@]}"}
-BIN=$(swift build -c release ${ARCHS[@]+"${ARCHS[@]}"} --show-bin-path)/umark
+if [[ "$mode" == "--zip" ]]; then
+    # Universal: one build per architecture, then lipo. (A single multi-arch
+    # `swift build --arch … --arch …` rejects swiftLanguageMode on Xcode 16.)
+    # Copy each slice out at once: some toolchains reuse one output folder.
+    mkdir -p build
+    for arch in arm64 x86_64; do
+        swift build -c release --triple "$arch-apple-macosx15.0"
+        cp "$(swift build -c release --triple "$arch-apple-macosx15.0" --show-bin-path)/umark" "build/umark-$arch"
+    done
+    BIN=build/umark-universal
+    lipo -create build/umark-arm64 build/umark-x86_64 -output "$BIN"
+else
+    swift build -c release
+    BIN=$(swift build -c release --show-bin-path)/umark
+fi
 
 APP=build/umark.app
 rm -rf "$APP"
