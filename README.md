@@ -27,6 +27,7 @@ Press **⌃H** (Control-H). umark works out the most specific thing in the front
 | **Safari** | the page. If you selected text, a link that jumps to that text |
 | **Gmail**, in a browser tab or a web app installed from Chrome, Arc, Edge, Brave or Vivaldi | the open email; else the first email you checked in the list; else the list |
 | **Roam Research**, desktop app or browser tab | the block you're editing or have highlighted; else the page. Daily Notes links to today's page |
+| **Telegram Desktop** | the message under the pointer, else the chat, as a `tg://` link that opens it in Telegram. Telegram has no links for private chats and small groups |
 | **Apple Notes** | the selected note, as the same `applenotes:` link Notes itself uses. That needs Full Disk Access and an iCloud note; otherwise you get a `umark://note` link that opens on this Mac |
 | **Word, Excel, PowerPoint** | the open document (Excel adds the sheet name to the title) |
 | **Any other app** | the document in the front window, if the app reports one |

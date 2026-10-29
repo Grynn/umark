@@ -16,6 +16,7 @@ enum Capture {
         switch bid {
         case "com.apple.finder": return try finder()
         case Notes.bundleID: return try Notes.capture()
+        case Telegram.bundleID: return try Telegram.capture(pid: app.processIdentifier)
         case Roam.bundleID:
             let r = Roam.link(try Roam.captureDesktop(pid: app.processIdentifier))
             return .roam(url: r.url, title: r.title)

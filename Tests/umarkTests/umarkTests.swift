@@ -152,6 +152,39 @@ final class CloudTests: XCTestCase {
     }
 }
 
+final class TelegramTests: XCTestCase {
+    func testLinksBecomeTgLinks() {
+        let pub = TelegramLink("https://t.me/examplechannel/1234")
+        XCTAssertEqual(pub?.tg, "tg://resolve?domain=examplechannel&post=1234")
+        XCTAssertEqual(pub?.chatTG, "tg://resolve?domain=examplechannel")
+        XCTAssertEqual(TelegramLink("https://t.me/examplegroup/77/1234")?.tg, "tg://resolve?domain=examplegroup&post=1234&thread=77")
+        let priv = TelegramLink("https://t.me/c/1234567890/42")
+        XCTAssertEqual(priv?.tg, "tg://privatepost?channel=1234567890&post=42")
+        XCTAssertNil(priv?.chatTG)
+        XCTAssertEqual(TelegramLink("https://t.me/c/1234567890/5/42")?.tg, "tg://privatepost?channel=1234567890&post=42&thread=5")
+        XCTAssertEqual(TelegramLink("https://t.me/examplechannel/1234?single")?.tg, "tg://resolve?domain=examplechannel&post=1234")
+        XCTAssertEqual(TelegramLink("https://t.me/examplechannel/123?comment=456")?.tg, "tg://resolve?domain=examplechannel&post=123&comment=456")
+        XCTAssertEqual(TelegramLink("https://t.me/c/123/45?thread=40")?.tg, "tg://privatepost?channel=123&post=45&thread=40")
+        XCTAssertNil(TelegramLink("https://t.me/joinchat/AbCdEf"))
+        XCTAssertNil(TelegramLink("https://example.com/a/1"))
+        XCTAssertNil(TelegramLink("hello"))
+    }
+
+    func testChatName() {
+        XCTAssertEqual(Telegram.chatName("\u{200E}\u{2068}News Desk\u{2069} – (733)"), "News Desk")
+        XCTAssertEqual(Telegram.chatName("(193) \u{200E}\u{2068}News Desk\u{2069} – (733)"), "News Desk")
+        XCTAssertEqual(Telegram.chatName("Telegram"), "Telegram")
+        XCTAssertEqual(Telegram.chatName(""), "Telegram")
+    }
+
+    func testMessageText() {
+        XCTAssertEqual(Telegram.messageText("bot\nAll systems normal\nReceived at 5:58 PM"), "All systems normal")
+        XCTAssertEqual(Telegram.messageText("Seen\nMe\nIn reply to bot: earlier\nThanks!\nSent at 5:13 PM"), "Thanks!")
+        XCTAssertEqual(Telegram.messageText("News Desk\nPhoto, 1280×857\nHeadline of the day\nReceived at 1:00 PM"), "Headline of the day")
+        XCTAssertEqual(Telegram.messageText("bot"), "")
+    }
+}
+
 final class NotesTests: XCTestCase {
     func testOnlyICloudNoteIDsBecomeAppleNotesLinks() {
         // These fail before Notes' database is opened, so they run anywhere.

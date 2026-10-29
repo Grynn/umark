@@ -82,17 +82,11 @@ enum Roam {
     /// pasteboard as `roam/data` (transit JSON) inside Chromium's custom data,
     /// uids included. The previous pasteboard contents are put back.
     static func copyHighlight() -> (uid: String, text: String)? {
-        // ⌃H may still be held, and ⌃⌘C is not copy: never send ⌘C merged
-        // with another modifier.
-        let held: CGEventFlags = [.maskControl, .maskAlternate, .maskShift, .maskCommand]
-        func modifiersDown() -> Bool { !CGEventSource.flagsState(.combinedSessionState).intersection(held).isEmpty }
-        for _ in 0..<40 where modifiersDown() { Thread.sleep(forTimeInterval: 0.025) }
-        guard !modifiersDown() else { return nil }
+        // ⌃⌘C is not copy: never send ⌘C merged with another modifier.
+        guard Input.modifiersReleased() else { return nil }
 
         let pb = NSPasteboard.general
-        let saved = (pb.pasteboardItems ?? []).map { item in
-            item.types.compactMap { t in item.data(forType: t).map { (t, $0) } }
-        }
+        let saved = Input.PasteboardSnapshot(pb)
         let before = pb.changeCount
         // System Events, not CGEventPost: Roam ignored events posted directly.
         guard (try? Script.run(#"tell application "System Events" to keystroke "c" using command down"#)) != nil
@@ -100,14 +94,7 @@ enum Roam {
         for _ in 0..<32 where pb.changeCount == before { Thread.sleep(forTimeInterval: 0.025) }
         // Nothing highlighted, or Roam is slow; App watches for a late copy.
         guard pb.changeCount != before else { return nil }
-        defer {
-            pb.clearContents()
-            pb.writeObjects(saved.map { pairs in
-                let item = NSPasteboardItem()
-                for (t, d) in pairs { item.setData(d, forType: t) }
-                return item
-            })
-        }
+        defer { saved.restore(pb) }
         // Chromium bumps changeCount before it has written every type.
         for _ in 0..<4 {
             if let b = block(on: pb) { return b }

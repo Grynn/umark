@@ -28,6 +28,7 @@ swift test                          # unit tests; no permissions, apps or networ
 | `Chromium.swift` | Chromium browsers and their web apps: the page from Accessibility, JavaScript sent as raw Apple Events to the browser's pid |
 | `Gmail.swift` | open email, else the first checked row (exact id via page JavaScript, else a search link), else the list |
 | `Roam.swift` | Roam desktop: the block being edited (AX), the highlighted block (⌘C, then decode `roam/data`), else the page; plus the in-browser JavaScript |
+| `Telegram.swift` | Telegram Desktop: right-clicks the message under the pointer (else the last visible one), presses Copy Post/Message Link, converts the t.me link to `tg://`; clipboard and pointer restored |
 | `Notes.swift` | Apple Notes: AppleScript gives the note id; `NoteStore.sqlite` (read-only) gives the uuid and owner for the `applenotes:` link |
 | `Linker.swift` | `Captured` → `Link`: cloud share links, `umark://` fallbacks, resolving `umark://` links |
 | `Cloud.swift` | Dropbox, OneDrive and Google Drive share links using rclone's OAuth tokens |

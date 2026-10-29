@@ -132,3 +132,44 @@ struct CaptureError: Error, CustomStringConvertible {
     let description: String
     init(_ d: String) { description = d }
 }
+
+/// What ⌃H needs when it has to act in the front app (Roam's ⌘C, Telegram's menu).
+enum Input {
+    /// ⌃H may still be held when the hotkey fires, and a modifier would change
+    /// what a keystroke or click does. Waits up to 1 s; false if one is still down.
+    static func modifiersReleased() -> Bool {
+        let held: CGEventFlags = [.maskControl, .maskAlternate, .maskShift, .maskCommand]
+        func down() -> Bool { !CGEventSource.flagsState(.combinedSessionState).intersection(held).isEmpty }
+        for _ in 0..<40 where down() { Thread.sleep(forTimeInterval: 0.025) }
+        return !down()
+    }
+
+    /// The general pasteboard's contents, to put back after borrowing it.
+    struct PasteboardSnapshot {
+        private let items: [[(NSPasteboard.PasteboardType, Data)]]
+        init(_ pb: NSPasteboard = .general) {
+            items = (pb.pasteboardItems ?? []).map { item in
+                item.types.compactMap { t in item.data(forType: t).map { (t, $0) } }
+            }
+        }
+        func restore(_ pb: NSPasteboard = .general) {
+            pb.clearContents()
+            pb.writeObjects(items.map { pairs in
+                let item = NSPasteboardItem()
+                for (t, d) in pairs { item.setData(d, forType: t) }
+                return item
+            })
+        }
+    }
+}
+
+extension AX {
+    /// Global frame, top-left origin (the same space as CGEvent locations).
+    static func frame(_ e: AXUIElement) -> CGRect? {
+        guard let p = attr(e, kAXPositionAttribute), let s = attr(e, kAXSizeAttribute) else { return nil }
+        var origin = CGPoint.zero, size = CGSize.zero
+        AXValueGetValue(p as! AXValue, .cgPoint, &origin)
+        AXValueGetValue(s as! AXValue, .cgSize, &size)
+        return CGRect(origin: origin, size: size)
+    }
+}
