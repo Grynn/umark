@@ -15,7 +15,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationDidFinishLaunching(_ note: Notification) {
         statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
-        statusItem.button?.image = NSImage(systemSymbolName: "link", accessibilityDescription: "umark")
+        statusItem.button?.image = NSImage(systemSymbolName: "link", accessibilityDescription: "umark: universal bookmarks")
         statusItem.button?.action = #selector(togglePopover)
         statusItem.button?.target = self
 

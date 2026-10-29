@@ -92,6 +92,7 @@ struct SettingsView: View {
             Image(nsImage: NSApp.applicationIconImage).resizable().frame(width: 44, height: 44)
             VStack(alignment: .leading, spacing: 2) {
                 Text("umark \(Setup.version)").font(.title2.bold())
+                Text("Universal bookmarks").font(.caption).foregroundStyle(.secondary)
                 if let r = model.report {
                     Text(r.ready ? "Ready: press ⌃H in any app to copy a link." : "Grant the required items below to start linking.")
                         .foregroundStyle(r.ready ? Color.secondary : Color.orange)

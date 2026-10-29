@@ -1,8 +1,14 @@
-# umark
+# umark: universal bookmarks for the Mac
 
-**Press ⌃H in any Mac app to copy a link to exactly what you're looking at.** That might be the file in Finder, the email in Gmail, the block in Roam, the note in Apple Notes, or the sentence you selected on a web page.
+**Press ⌃H in any Mac app to bookmark exactly what you're looking at.** umark copies a link to it. That might be the file in Finder, the email in Gmail, the block in Roam, the note in Apple Notes, or the sentence you selected on a web page.
 
-umark is a free, open-source app in the spirit of [Hookmark](https://hookproductivity.com). It lives in the menu bar, and it copies standard links that keep working on your other devices, even where umark isn't installed.
+The *u* in umark stands for **universal**:
+
+- **any app:** one hotkey bookmarks a file, a page, an email, a block or a note;
+- **any device:** wherever possible the bookmark is a standard link that opens on your other Macs, iPhone or iPad, with or without umark;
+- **every Mac:** your bookmarks sync between your Macs through your own Dropbox or iCloud Drive.
+
+umark is a free, open-source menu-bar app in the spirit of [Hookmark](https://hookproductivity.com).
 
 > **Installing?** The easiest way is to give this to your coding agent (Claude Code, Codex, Cursor, …):
 >
@@ -12,7 +18,7 @@ umark is a free, open-source app in the spirit of [Hookmark](https://hookproduct
 
 ## What it does
 
-Press **⌃H** (Control-H). umark works out the most specific thing in the front app and copies a link to it. A small toast confirms what was copied, and the link goes into a searchable list in the menu bar.
+Press **⌃H** (Control-H). umark works out the most specific thing in the front app and copies a link to it. A small toast confirms what was copied, and the bookmark goes into a searchable list in the menu bar.
 
 | Front app | What ⌃H links to |
 |---|---|
@@ -29,7 +35,7 @@ Paste the link anywhere. Plain-text fields get the URL. Rich-text apps (Roam, No
 
 ## Why umark
 
-Hookmark pioneered "copy a link to whatever you're looking at" on the Mac, and it's an excellent app. umark takes the same idea in a different direction:
+Hookmark pioneered "copy a link to whatever you're looking at" on the Mac, and it's an excellent app. umark takes the same idea in a different direction, towards bookmarks that work everywhere:
 
 - **Free and open source.** MIT licensed.
 - **Standard links first.** When something already has a real link, umark copies that link:
@@ -41,7 +47,7 @@ Hookmark pioneered "copy a link to whatever you're looking at" on the Mac, and i
 
   These open on any of your devices, with or without umark.
 - **Readable fallback links.** Some things have no real link, such as files in iCloud Drive or on your disk. Only then does umark make its own `umark://file?root=dropbox&path=/Projects/plan.pdf` link. The path is relative to the synced folder, so the link opens on every Mac where umark is installed and that folder syncs.
-- **Your data stays yours.** Link history is plain [JSON Lines](https://jsonlines.org) in your own Dropbox or iCloud Drive, one file per Mac. There's no account, no server and no telemetry.
+- **Your data stays yours.** Your bookmarks are plain [JSON Lines](https://jsonlines.org) in your own Dropbox or iCloud Drive, one file per Mac. There's no account, no server and no telemetry.
 - **Small and native.** One Swift binary in the menu bar.
 
 **umark is not affiliated with Hookmark or CogSci Apps.** It doesn't use Hookmark, Hookmark's `hook://` links, its database or any of its file formats, and it doesn't need Hookmark installed. If you use both, the optional scripts in [`extras/hookmark/`](extras/hookmark/) let Hookmark link Roam blocks through umark.
@@ -80,7 +86,7 @@ To check everything from a terminal (or have your agent check it):
 ## Using it
 
 - **⌃H** copies a link. If there was a problem, the toast says what went wrong and how to fix it.
-- **Click the menu-bar icon** for your recent links:
+- **Click the menu-bar icon** for your bookmarks:
   - search, then double-click or press Return to open a link;
   - right-click to copy a link as Markdown, reveal a file in Finder, or delete a link;
   - the gear opens Settings.
@@ -105,7 +111,7 @@ Dropbox and OneDrive links are made through [rclone](https://rclone.org), which 
 | What | Where |
 |---|---|
 | The app | `~/Applications/umark.app` |
-| Link history | `Dropbox/Apps/umark/links-<Mac name>.jsonl`, or `iCloud Drive/umark/` if you don't have Dropbox. With neither, set `store` in the optional settings, or umark won't start |
+| Bookmarks | `Dropbox/Apps/umark/links-<Mac name>.jsonl`, or `iCloud Drive/umark/` if you don't have Dropbox. With neither, set `store` in the optional settings, or umark won't start |
 | Last permission check (for `umark doctor`) | `~/Library/Application Support/umark/status.json` |
 | Optional settings | `~/.config/umark/config.json` |
 

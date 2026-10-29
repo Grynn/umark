@@ -1,6 +1,6 @@
 # Working on umark: notes for coding agents
 
-umark is a macOS menu-bar app. Pressing ⌃H copies a link to the most specific item in the front app, and the link is also logged to a history that syncs between Macs. [README.md](README.md) says what it does for users. [INSTALL.md](INSTALL.md) is the install runbook. This file is for changing the code.
+umark (the *u* is for universal) is a macOS menu-bar app for universal bookmarks. Pressing ⌃H copies a link to the most specific item in the front app, and the bookmark is logged to a history that syncs between Macs. [README.md](README.md) says what it does for users. [INSTALL.md](INSTALL.md) is the install runbook. This file is for changing the code.
 
 ## Build and test
 

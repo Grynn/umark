@@ -4,7 +4,7 @@ This is for an AI coding agent (Claude Code, Codex, Cursor, …) installing umar
 
 Each step says what to run, what success looks like, and when to stop and hand over to the user. Steps marked **[USER]** need a person, because macOS only lets the person at the Mac grant permissions.
 
-umark is a menu-bar app. Pressing ⌃H in any app copies a link to what's open there. [README.md](README.md) explains it.
+umark (universal bookmarks) is a menu-bar app. Pressing ⌃H in any app bookmarks what's open there and copies a link to it. [README.md](README.md) explains it.
 
 ## Rules for agents
 

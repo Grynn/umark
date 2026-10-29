@@ -57,7 +57,7 @@ struct LinksView: View {
         VStack(spacing: 0) {
             HStack(spacing: 6) {
                 Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
-                TextField("Search links", text: $model.query)
+                TextField("Search bookmarks", text: $model.query)
                     .textFieldStyle(.plain)
                     .focused($searchFocused)
                     .onSubmit { openSelectedOrFirst() }
@@ -79,7 +79,7 @@ struct LinksView: View {
 
             if model.filtered.isEmpty {
                 Spacer()
-                Text(model.links.isEmpty ? "No links yet — press ⌃H in any app." : "No matches")
+                Text(model.links.isEmpty ? "No bookmarks yet. Press ⌃H in any app." : "No matches")
                     .foregroundStyle(.secondary)
                 Spacer()
             } else {

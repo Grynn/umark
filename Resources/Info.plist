@@ -11,6 +11,7 @@
 	<key>CFBundleVersion</key><string>2</string>
 	<key>LSMinimumSystemVersion</key><string>15.0</string>
 	<key>LSUIElement</key><true/>
+	<key>NSHumanReadableCopyright</key><string>umark: universal bookmarks. MIT License.</string>
 	<key>NSHighResolutionCapable</key><true/>
 	<key>NSAppleEventsUsageDescription</key><string>umark asks the front app (Finder, Safari, Notes, Office) for the item you are looking at so it can link to it, and uses System Events to copy highlighted Roam blocks.</string>
 	<key>CFBundleURLTypes</key>
