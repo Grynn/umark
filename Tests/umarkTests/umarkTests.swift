@@ -172,6 +172,7 @@ final class TelegramTests: XCTestCase {
 
     func testChatURL() {
         XCTAssertEqual(Telegram.chatURL("My Bots"), "umark://telegram?chat=My%20Bots")
+        XCTAssertEqual(Telegram.chatURL("Deals :)"), "umark://telegram?chat=Deals%20:%29")
     }
 
     func testChatName() {
@@ -191,12 +192,30 @@ final class TelegramTests: XCTestCase {
 
 final class ClaudeTests: XCTestCase {
     func testLinks() {
-        XCTAssertEqual(Claude.link(for: "https://claude.ai/epitaxy/local_abc-123"), "claude://code/continue?session=local_abc-123")
+        XCTAssertEqual(Claude.link(for: "https://claude.ai/epitaxy/local_abc-123"), "claude://claude.ai/epitaxy/local_abc-123")
         XCTAssertEqual(Claude.link(for: "https://claude.ai/epitaxy/session_01ABC"), "https://claude.ai/code/session_01ABC")
         XCTAssertEqual(Claude.link(for: "https://claude.ai/cowork/abc"), "claude://claude.ai/cowork/abc")
         XCTAssertEqual(Claude.link(for: "https://claude.ai/chat/abc"), "https://claude.ai/chat/abc")
         XCTAssertEqual(Claude.link(for: "https://claude.ai/epitaxy"), "https://claude.ai/epitaxy")
         XCTAssertEqual(Claude.link(for: "https://claude.ai/new"), "https://claude.ai/new")
+    }
+
+    func testOnlyConversationsCount() {
+        for url in ["https://claude.ai/chat/abc", "https://claude.ai/epitaxy/local_abc", "https://claude.ai/epitaxy/session_01",
+                    "https://claude.ai/code/session_01", "https://claude.ai/cowork/abc", "https://claude.ai/project/abc"] {
+            XCTAssertTrue(Claude.isConversation(url), url)
+        }
+        for url in ["https://claude.ai/new", "https://claude.ai/recents", "https://claude.ai/epitaxy", "https://claude.ai/epitaxy/search",
+                    "https://claude.ai/epitaxy/draft_1", "https://claude.ai/cowork/new", "file:///x/index.html"] {
+            XCTAssertFalse(Claude.isConversation(url), url)
+        }
+    }
+
+    func testBrowserTabKeepsSelectionLinkAndCleanTitle() {
+        let c = Capture.browser(url: "https://claude.ai/chat/abc", title: "Plan - Claude", webArea: nil) { _ in "selected words" }
+        guard case let .web(url, title, _) = c else { return XCTFail("not a web link") }
+        XCTAssertTrue(url.contains("#:~:text=selected%20words"), url)
+        XCTAssertEqual(title, "Plan")
     }
 
     func testTitles() {

@@ -95,9 +95,9 @@ enum Capture {
     static func browser(url: String, title: String, webArea: AXUIElement?,
                         js run: (String) throws -> String) -> Captured {
         func js(_ code: String) -> String? { try? run(code) }
+        let title = url.hasPrefix("https://claude.ai/") ? Claude.title(title) : title
 
         if Gmail.matches(url) { return Gmail.capture(url: url, title: title, webArea: webArea, js: run) }
-        if url.hasPrefix("https://claude.ai/") { return .web(url: url, title: Claude.title(title)) }
 
         if url.hasPrefix("https://roamresearch.com/#/app/") {
             var t = Roam.Target(pageURL: url, pageTitle: title)

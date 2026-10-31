@@ -37,25 +37,42 @@ enum Telegram {
         let pointer = Self.pointer()
         let hovered = viewport.contains(pointer)
             ? messages.first { AX.frame($0)?.contains(pointer) == true && hits(pointer, $0, list: list, pid: pid) } : nil
-        var target = hovered, click = pointer
-        if hovered == nil {
-            for m in messages.reversed() {
+        /// The last message that is really on screen, and where to click it.
+        func lastVisible(except skip: AXUIElement? = nil) -> (AXUIElement, CGPoint)? {
+            for m in messages.reversed() where skip.map({ !CFEqual($0, m) }) ?? true {
                 guard let f = AX.frame(m)?.intersection(viewport), f.height >= 16 else { continue }
                 let mid = CGPoint(x: f.midX, y: f.midY)
-                if hits(mid, m, list: list, pid: pid) { target = m; click = mid; break }
+                if hits(mid, m, list: list, pid: pid) { return (m, mid) }
+            }
+            return nil
+        }
+        // Telegram gives no id or username here, so a chat without links is bookmarked by name.
+        let byName = Captured.web(url: chatURL(chat), title: chat, note: "Telegram has no link for this chat; the bookmark opens Telegram and searches for it")
+        let retry = CaptureError("couldn't read Telegram's menu for \(chat); press ⌃H again")
+        guard !messages.isEmpty else { return byName }
+
+        func chatLink(except skip: AXUIElement? = nil) throws -> Captured {
+            guard let (_, click) = lastVisible(except: skip) else { throw retry }
+            switch copyLink(pid: pid, at: click, pointerBack: pointer) {
+            case .copied(let s):
+                guard let link = TelegramLink(s) else { throw retry }
+                return .web(url: link.chatTG ?? link.tg, title: chat)
+            case .noLinkItem: return byName
+            case .failed: throw retry
             }
         }
-        // Telegram gives no id or username here, so the chat is bookmarked by name.
-        let byName = Captured.web(url: chatURL(chat), title: chat, note: "Telegram has no link for this chat; the bookmark opens Telegram and searches for it")
-        guard let target else { return byName }
-
-        guard let copied = copyLink(pid: pid, at: click, pointerBack: hovered == nil ? pointer : nil),
-              let link = TelegramLink(copied) else { return byName }
-        if hovered != nil {
-            let text = messageText(AX.string(target, kAXTitleAttribute) ?? "")
+        guard let hovered else { return try chatLink() }
+        switch copyLink(pid: pid, at: pointer, pointerBack: nil) {
+        case .copied(let s):
+            guard let link = TelegramLink(s) else { throw retry }
+            let text = messageText(AX.string(hovered, kAXTitleAttribute) ?? "")
             return .web(url: link.tg, title: text.isEmpty ? chat : "\(chat) › \(text)")
+        case .noLinkItem:
+            // A service message or date has no link even when the chat does: ask another message.
+            return try chatLink(except: hovered)
+        case .failed:
+            throw retry
         }
-        return .web(url: link.chatTG ?? link.tg, title: chat)
     }
 
     /// umark://telegram?chat=<name>, for chats Telegram has no link for.
@@ -64,6 +81,9 @@ enum Telegram {
         c.scheme = "umark"
         c.host = "telegram"
         c.queryItems = [URLQueryItem(name: "chat", value: name)]
+        // Parentheses would end a Markdown link early.
+        c.percentEncodedQuery = c.percentEncodedQuery?
+            .replacingOccurrences(of: "(", with: "%28").replacingOccurrences(of: ")", with: "%29")
         return c.url!.absoluteString
     }
 
@@ -72,24 +92,32 @@ enum Telegram {
     static func show(_ url: URL) throws {
         guard let name = URLComponents(url: url, resolvingAgainstBaseURL: false)?
             .queryItems?.first(where: { $0.name == "chat" })?.value else { throw CaptureError("no chat name") }
-        guard let app = NSRunningApplication.runningApplications(withBundleIdentifier: bundleID).first,
-              app.activate() else {
+        guard let appURL = NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundleID) else {
             throw CaptureError("open Telegram and search for \(name)")
         }
-        Thread.sleep(forTimeInterval: 0.3)
-        guard let window = AX.focusedWindow(app.processIdentifier),
-              let field = AX.find(window, maxDepth: 6, budget: 400, prune: { AX.role($0) == "AXList" }, {
-                  AX.string($0, kAXTitleAttribute) == "Search" && AX.role($0) != "AXButton" }),
-              AXUIElementSetAttributeValue(field, kAXFocusedAttribute as CFString, kCFBooleanTrue) == .success,
-              AXUIElementSetAttributeValue(field, kAXValueAttribute as CFString, name as CFString) == .success else {
-            throw CaptureError("search Telegram for \(name)")
+        NSWorkspace.shared.openApplication(at: appURL, configuration: NSWorkspace.OpenConfiguration())
+        // Up to 5 s: a cold start takes a while to show its window.
+        for _ in 0..<25 {
+            Thread.sleep(forTimeInterval: 0.2)
+            guard let pid = NSRunningApplication.runningApplications(withBundleIdentifier: bundleID).first?.processIdentifier else { continue }
+            let windows = [AX.focusedWindow(pid)].compactMap { $0 } + (AX.attr(AX.app(pid), kAXWindowsAttribute) as? [AXUIElement] ?? [])
+            guard let window = windows.first(where: { AX.string($0, kAXSubroleAttribute) != "AXDialog" }),
+                  let field = AX.find(window, maxDepth: 6, budget: 400, prune: { AX.role($0) == "AXList" }, {
+                      AX.string($0, kAXTitleAttribute) == "Search" && AX.role($0) != "AXButton" }) else { continue }
+            if AXUIElementSetAttributeValue(field, kAXFocusedAttribute as CFString, kCFBooleanTrue) == .success,
+               AXUIElementSetAttributeValue(field, kAXValueAttribute as CFString, name as CFString) == .success { return }
         }
+        throw CaptureError("search Telegram for \(name)")
     }
 
+    enum CopyResult { case copied(String), noLinkItem, failed }
+
     /// Right-clicks at `p`, presses the menu's link item, and returns what it
-    /// copied. The clipboard is put back; the pointer too, if it was moved.
-    static func copyLink(pid: pid_t, at p: CGPoint, pointerBack: CGPoint?) -> String? {
-        guard Input.modifiersReleased() else { return nil }
+    /// copied. The clipboard is put back; the pointer too, if `pointerBack` is set.
+    /// `.noLinkItem` means the menu is complete and has no link; anything that
+    /// merely went wrong is `.failed`, so the caller doesn't conclude "no link".
+    static func copyLink(pid: pid_t, at p: CGPoint, pointerBack: CGPoint?) -> CopyResult {
+        guard Input.modifiersReleased() else { return .failed }
         let pb = NSPasteboard.general
         let saved = Input.PasteboardSnapshot(pb)
         let before = pb.changeCount
@@ -108,27 +136,38 @@ enum Telegram {
         }
         // The menu is a separate window (AXDialog); its items arrive a moment after the window.
         var item: AXUIElement?
-        var opened = false
+        var opened = false, complete = false
+        var count = 0
         for _ in 0..<80 {
             let menus = dialogs(pid)
             opened = opened || !menus.isEmpty
             let items = menus.flatMap { AX.children($0).filter { AX.role($0) == "AXMenuItem" } }
             item = items.first { linkItems.contains(AX.string($0, kAXTitleAttribute) ?? "") }
-            if item != nil || !items.isEmpty { break }
+            if item != nil { break }
+            if !items.isEmpty && items.count == count { complete = true; break }   // same items twice: fully built
+            count = items.count
             Thread.sleep(forTimeInterval: 0.025)
         }
-        guard let item, AXUIElementPerformAction(item, kAXPressAction as CFString) == .success else {
-            if opened { closeMenu() }
-            return nil
+        func dismiss() {
+            closeMenu()
+            for _ in 0..<12 where !dialogs(pid).isEmpty { Thread.sleep(forTimeInterval: 0.025) }
+        }
+        guard let item else {
+            if opened { dismiss() }
+            return complete ? .noLinkItem : .failed
+        }
+        guard AXUIElementPerformAction(item, kAXPressAction as CFString) == .success else {
+            dismiss()
+            return .failed
         }
         for _ in 0..<40 where pb.changeCount == before { Thread.sleep(forTimeInterval: 0.025) }
         guard pb.changeCount != before else {
-            if !dialogs(pid).isEmpty { closeMenu() }
-            return nil
+            if !dialogs(pid).isEmpty { dismiss() }
+            return .failed
         }
-        let s = pb.string(forType: .string)
+        let copied = pb.string(forType: .string)
         saved.restore(pb)
-        return s
+        return copied.map(CopyResult.copied) ?? .failed
     }
 
     /// tdesktop's popup menus.
