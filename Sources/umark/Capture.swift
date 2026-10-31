@@ -17,6 +17,7 @@ enum Capture {
         case "com.apple.finder": return try finder()
         case Notes.bundleID: return try Notes.capture()
         case Telegram.bundleID: return try Telegram.capture(pid: app.processIdentifier)
+        case Claude.bundleID: return try Claude.capture(pid: app.processIdentifier)
         case Roam.bundleID:
             let r = Roam.link(try Roam.captureDesktop(pid: app.processIdentifier))
             return .roam(url: r.url, title: r.title)
@@ -96,6 +97,7 @@ enum Capture {
         func js(_ code: String) -> String? { try? run(code) }
 
         if Gmail.matches(url) { return Gmail.capture(url: url, title: title, webArea: webArea, js: run) }
+        if url.hasPrefix("https://claude.ai/") { return .web(url: url, title: Claude.title(title)) }
 
         if url.hasPrefix("https://roamresearch.com/#/app/") {
             var t = Roam.Target(pageURL: url, pageTitle: title)

@@ -69,11 +69,18 @@ fi
 
 DEST="$HOME/Applications/umark.app"
 pkill -x umark || true
+# Launching while the old process is still exiting fails with error -600.
+for _ in {1..40}; do pgrep -x umark >/dev/null || break; sleep 0.1; done
 rm -rf "$DEST"
 mkdir -p "$HOME/Applications"
 cp -R "$APP" "$DEST"
 /System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister -f "$DEST"
-open -g "$DEST"   # don't take focus from whatever the user is doing
+# -g: don't take focus from whatever the user is doing.
+for attempt in 1 2 3 4 5; do
+    open -g "$DEST" && break
+    (( attempt < 5 )) || die "could not start $DEST"
+    sleep 1
+done
 cat <<EOF
 installed $DEST
 umark is in the menu bar (the link icon). If a permission is missing, its Settings window opens and lists what to grant.

@@ -76,6 +76,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         for url in urls where url.scheme == "umark" {
             if url.host == "settings" {
                 showSettings(activate: true)
+            } else if url.host == "telegram" {
+                Script.queue.async { [weak self] in
+                    do { try Telegram.show(url) } catch {
+                        DispatchQueue.main.async { self?.toast.show("\(error)", seconds: 4) }
+                    }
+                }
             } else if url.host == "note" {
                 Script.queue.async { [weak self] in
                     do { try Notes.show(url) } catch {

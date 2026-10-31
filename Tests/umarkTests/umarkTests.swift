@@ -170,6 +170,10 @@ final class TelegramTests: XCTestCase {
         XCTAssertNil(TelegramLink("hello"))
     }
 
+    func testChatURL() {
+        XCTAssertEqual(Telegram.chatURL("My Bots"), "umark://telegram?chat=My%20Bots")
+    }
+
     func testChatName() {
         XCTAssertEqual(Telegram.chatName("\u{200E}\u{2068}News Desk\u{2069} – (733)"), "News Desk")
         XCTAssertEqual(Telegram.chatName("(193) \u{200E}\u{2068}News Desk\u{2069} – (733)"), "News Desk")
@@ -182,6 +186,23 @@ final class TelegramTests: XCTestCase {
         XCTAssertEqual(Telegram.messageText("Seen\nMe\nIn reply to bot: earlier\nThanks!\nSent at 5:13 PM"), "Thanks!")
         XCTAssertEqual(Telegram.messageText("News Desk\nPhoto, 1280×857\nHeadline of the day\nReceived at 1:00 PM"), "Headline of the day")
         XCTAssertEqual(Telegram.messageText("bot"), "")
+    }
+}
+
+final class ClaudeTests: XCTestCase {
+    func testLinks() {
+        XCTAssertEqual(Claude.link(for: "https://claude.ai/epitaxy/local_abc-123"), "claude://code/continue?session=local_abc-123")
+        XCTAssertEqual(Claude.link(for: "https://claude.ai/epitaxy/session_01ABC"), "https://claude.ai/code/session_01ABC")
+        XCTAssertEqual(Claude.link(for: "https://claude.ai/cowork/abc"), "claude://claude.ai/cowork/abc")
+        XCTAssertEqual(Claude.link(for: "https://claude.ai/chat/abc"), "https://claude.ai/chat/abc")
+        XCTAssertEqual(Claude.link(for: "https://claude.ai/epitaxy"), "https://claude.ai/epitaxy")
+        XCTAssertEqual(Claude.link(for: "https://claude.ai/new"), "https://claude.ai/new")
+    }
+
+    func testTitles() {
+        XCTAssertEqual(Claude.title("Fix the build - Claude Code"), "Fix the build")
+        XCTAssertEqual(Claude.title("Plan - v2 - Claude"), "Plan - v2")
+        XCTAssertEqual(Claude.title("Claude"), "Claude")
     }
 }
 

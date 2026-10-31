@@ -8,7 +8,7 @@ import AppKit
 /// them: umark right-clicks the message, presses "Copy Post Link" (channels)
 /// or "Copy Message Link" (groups) in the menu, reads the t.me link off the
 /// clipboard and puts the clipboard back. Private chats and basic groups have
-/// no links.
+/// no links, so those are bookmarked by name.
 enum Telegram {
     static let bundleID = "com.tdesktop.Telegram"
     static let linkItems: Set<String> = ["Copy Post Link", "Copy Message Link"]
@@ -45,17 +45,45 @@ enum Telegram {
                 if hits(mid, m, list: list, pid: pid) { target = m; click = mid; break }
             }
         }
-        guard let target else { throw CaptureError("no messages to link in \(chat)") }
+        // Telegram gives no id or username here, so the chat is bookmarked by name.
+        let byName = Captured.web(url: chatURL(chat), title: chat, note: "Telegram has no link for this chat; the bookmark opens Telegram and searches for it")
+        guard let target else { return byName }
 
         guard let copied = copyLink(pid: pid, at: click, pointerBack: hovered == nil ? pointer : nil),
-              let link = TelegramLink(copied) else {
-            throw CaptureError("\(chat) has no link: Telegram has none for private chats and small groups")
-        }
+              let link = TelegramLink(copied) else { return byName }
         if hovered != nil {
             let text = messageText(AX.string(target, kAXTitleAttribute) ?? "")
             return .web(url: link.tg, title: text.isEmpty ? chat : "\(chat) › \(text)")
         }
         return .web(url: link.chatTG ?? link.tg, title: chat)
+    }
+
+    /// umark://telegram?chat=<name>, for chats Telegram has no link for.
+    static func chatURL(_ name: String) -> String {
+        var c = URLComponents()
+        c.scheme = "umark"
+        c.host = "telegram"
+        c.queryItems = [URLQueryItem(name: "chat", value: name)]
+        return c.url!.absoluteString
+    }
+
+    /// Opens a umark://telegram link: Telegram in front, with the chat's name in
+    /// its search field. Throws (with the name) if the field can't be filled.
+    static func show(_ url: URL) throws {
+        guard let name = URLComponents(url: url, resolvingAgainstBaseURL: false)?
+            .queryItems?.first(where: { $0.name == "chat" })?.value else { throw CaptureError("no chat name") }
+        guard let app = NSRunningApplication.runningApplications(withBundleIdentifier: bundleID).first,
+              app.activate() else {
+            throw CaptureError("open Telegram and search for \(name)")
+        }
+        Thread.sleep(forTimeInterval: 0.3)
+        guard let window = AX.focusedWindow(app.processIdentifier),
+              let field = AX.find(window, maxDepth: 6, budget: 400, prune: { AX.role($0) == "AXList" }, {
+                  AX.string($0, kAXTitleAttribute) == "Search" && AX.role($0) != "AXButton" }),
+              AXUIElementSetAttributeValue(field, kAXFocusedAttribute as CFString, kCFBooleanTrue) == .success,
+              AXUIElementSetAttributeValue(field, kAXValueAttribute as CFString, name as CFString) == .success else {
+            throw CaptureError("search Telegram for \(name)")
+        }
     }
 
     /// Right-clicks at `p`, presses the menu's link item, and returns what it
