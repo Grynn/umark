@@ -18,25 +18,58 @@ umark (universal bookmarks) is a menu-bar app. Pressing ⌃H in any app bookmark
 5. **Report back.** At the end, summarize what's installed, what `umark doctor` says, and which [USER] steps remain.
 6. **Warn before focus changes.**
    - `umark settings` brings umark's Settings window to the front. Tell the user first and wait for them to say go.
-   - Starting umark (`./scripts/build.sh`, or `open -g`) doesn't take focus. While Accessibility is missing it shows the Settings window behind the user's work, so tell them to expect it.
+   - Starting umark (`umark install`, `./scripts/build.sh`, or `open -g`) doesn't take focus. While Accessibility is missing it shows the Settings window behind the user's work, so tell them to expect it.
 
-Each code block below is self-contained: run it as one shell call. umark's command-line tool is the app binary, `~/Applications/umark.app/Contents/MacOS/umark`.
+Each code block below is self-contained: run it as one shell call. umark's command-line tool is the app binary, `~/Applications/umark.app/Contents/MacOS/umark`. A Homebrew install also puts it on `PATH` as `umark`.
 
 ## 1. Check the Mac
 
 ```bash
 sw_vers -productVersion            # must be 15.0 or later
 xcode-select -p; ls -d /Applications/Xcode*.app 2>/dev/null
-git --version
+command -v brew gh
 ```
 
 - **macOS older than 15:** stop. umark can't run there. Tell the user.
-- **An `Xcode*.app` exists:** use option A (build from source). This is preferred. `build.sh` finds Xcode in `/Applications` even when `xcode-select` points to the Command Line Tools.
-- **No Xcode:** use option B (release zip) if a release exists, or ask the user to install Xcode from the App Store.
+- **Xcode and Homebrew present:** use the recommended install (option A).
+- **No Xcode:** ask the user to install Xcode from the App Store, or see [Advanced](#advanced-install-without-homebrew) for a release zip.
+- **No Homebrew:** ask the user whether to install Homebrew (https://brew.sh), or use [Advanced](#advanced-install-without-homebrew).
 
 ## 2. Install
 
-### Option A: build from source
+### Option A: Homebrew (recommended)
+
+While the repository is private, Homebrew fetches it with the user's GitHub login. If `gh auth status` says they aren't logged in, **[USER]** runs `gh auth login`. Then:
+
+```bash
+gh auth setup-git                  # once: lets git (and so Homebrew) use the gh login for github.com
+brew install grynn/tap/umark
+umark install
+```
+
+**Success:** exit status 0, and the output contains `installed …/Applications/umark.app`. Homebrew builds umark from source; `umark install` stops any running umark, copies the app to `~/Applications/umark.app`, signs it, and starts it in the background. Tell the user to expect umark's Settings window (rule 6).
+
+| If you see | Do this |
+|---|---|
+| `could not read Username for 'https://github.com'` | Run `gh auth setup-git` (after **[USER]** `gh auth login`), then rerun. |
+| `Xcode … is required` or `Xcode not found` | **[USER]** Install Xcode from the App Store and open it once to finish setup. Then rerun. |
+| `You have not agreed to the Xcode license` | **[USER]** Run `sudo xcodebuild -license accept` (needs their password). Then rerun. |
+| `signed: ad hoc` | Fine. The user has no Apple Development certificate, so macOS will ask for permissions again after each upgrade. To avoid that, **[USER]** signs in to Xcode › Settings › Accounts with an Apple ID and creates an "Apple Development" certificate; then rerun `umark install`. |
+
+**Success:**
+
+```bash
+pgrep -x umark >/dev/null && echo running
+umark version
+```
+
+The link icon is now in the menu bar.
+
+### Advanced: install without Homebrew
+
+Use these only when the user doesn't want Homebrew, or for working on umark itself.
+
+#### Build from a checkout (needs Xcode)
 
 ```bash
 git clone https://github.com/Grynn/umark.git ~/src/umark   # any folder the user keeps code in
@@ -44,20 +77,14 @@ cd ~/src/umark
 ./scripts/build.sh
 ```
 
-**Success:** exit status 0, and the output contains `installed …/Applications/umark.app`. The script stops any running umark, builds, signs, installs to `~/Applications/umark.app` and starts it in the background. Tell the user to expect umark's Settings window (rule 6).
+`build.sh` finds Xcode in `/Applications` even when `xcode-select` points to the Command Line Tools. It stops any running umark, builds, signs, installs to `~/Applications/umark.app` and starts it in the background. Success and errors are as in option A.
 
-| If you see | Do this |
-|---|---|
-| `Xcode not found` | **[USER]** Install Xcode from the App Store and open it once to finish setup. Then rerun. |
-| `You have not agreed to the Xcode license` | **[USER]** Run `sudo xcodebuild -license accept` (needs their password). Then rerun. |
-| `signed: ad hoc` | Fine. The user has no Apple Development certificate, so macOS will ask for permissions again after each rebuild. To avoid that, **[USER]** signs in to Xcode › Settings › Accounts with an Apple ID and creates an "Apple Development" certificate. |
-
-### Option B: download a release
+#### Download a release (no Xcode)
 
 Releases are built by GitHub Actions from this repository.
 
 ```bash
-gh release list --repo Grynn/umark --limit 1     # empty means no release yet: use option A
+gh release list --repo Grynn/umark --limit 1     # empty means no release yet: use Homebrew or a checkout
 mkdir -p /tmp/umark-dl && cd /tmp/umark-dl
 gh release download --repo Grynn/umark --pattern umark.zip --clobber
 # without gh, once the repository is public: curl -fLO https://github.com/Grynn/umark/releases/latest/download/umark.zip
@@ -69,14 +96,7 @@ open -g ~/Applications/umark.app
 
 Release builds are universal (Apple silicon and Intel). CI has no Apple Developer ID, so they're signed ad hoc and not notarized. If the zip picked up macOS's quarantine flag (browsers and some apps add it), macOS refuses to open the app. The `xattr` step removes that flag, and does nothing when it isn't there. Tell the user why you ran it.
 
-**Success** for both options:
-
-```bash
-pgrep -x umark >/dev/null && echo running
-~/Applications/umark.app/Contents/MacOS/umark version
-```
-
-The link icon is now in the menu bar.
+Check either advanced install with `pgrep -x umark` and `~/Applications/umark.app/Contents/MacOS/umark version`.
 
 ## 3. Grant permissions [USER]
 
@@ -157,8 +177,9 @@ umark Settings › General › **Launch at login**.
 
 ## Update
 
-- **From source:** run `cd ~/src/umark && git pull && ./scripts/build.sh`.
-- **From a release:** repeat option B.
+- **Homebrew:** run `brew upgrade grynn/tap/umark && umark install`.
+- **From a checkout:** run `cd ~/src/umark && git pull && ./scripts/build.sh`.
+- **From a release:** repeat the release download.
 
 Permissions carry over when the app is signed by the same Apple Development certificate as before. Otherwise **[USER]** grants them again, and `umark doctor` shows which.
 
@@ -167,6 +188,7 @@ Permissions carry over when the app is signed by the same Apple Development cert
 ```bash
 pkill -x umark
 rm -rf ~/Applications/umark.app "$HOME/Library/Application Support/umark"
+brew uninstall grynn/tap/umark 2>/dev/null   # if installed with Homebrew
 tccutil reset All com.vishal.umark      # forget umark's permissions
 ```
 

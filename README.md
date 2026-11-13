@@ -14,7 +14,7 @@ umark is a free, open-source menu-bar app in the spirit of [Hookmark](https://ho
 >
 > *Install umark from https://github.com/Grynn/umark by following its INSTALL.md.*
 >
-> [INSTALL.md](INSTALL.md) is written for agents. It runs the install and checks it, and it tells you which steps only you can do, such as granting macOS permissions. To do it by hand, see [Install](#install).
+> [INSTALL.md](INSTALL.md) is written for agents. It runs the install and checks it, and it tells you which steps only you can do, such as granting macOS permissions. To do it by hand: `brew install grynn/tap/umark && umark install`, then see [Install](#install).
 
 ## What it does
 
@@ -56,19 +56,22 @@ Hookmark pioneered "copy a link to whatever you're looking at" on the Mac, and i
 
 ## Install
 
-You need macOS 15 or later.
+You need macOS 15 or later and Xcode.
 
-**Build from source (needs Xcode).** This is the way to install today:
+**With Homebrew (recommended):**
 
 ```bash
-git clone https://github.com/Grynn/umark.git
-cd umark
-./scripts/build.sh
+brew install grynn/tap/umark
+umark install
 ```
 
-This builds the app, installs it to `~/Applications/umark.app` and starts it. Look for the link icon in the menu bar. If you have an Apple Development certificate (any Apple ID can make one in Xcode), the script signs with it and macOS keeps umark's permissions when you rebuild.
+Homebrew builds umark from source. `umark install` copies the app to `~/Applications/umark.app` and starts it. Look for the link icon in the menu bar. After `brew upgrade umark`, run `umark install` again.
 
-**Download a release (no Xcode).** Once [Releases](https://github.com/Grynn/umark/releases) has a build, download `umark.zip`, unzip it into `~/Applications`, and follow [INSTALL.md](INSTALL.md#option-b-download-a-release). Release builds aren't notarized by Apple, so macOS needs one extra step to open them, which INSTALL.md covers.
+While this repository is private, Homebrew fetches it with your GitHub login: run `gh auth login` and `gh auth setup-git` once first.
+
+If you have an Apple Development certificate (any Apple ID can make one in Xcode › Settings › Accounts), `umark install` signs with it, and macOS keeps umark's permissions when you upgrade. Without one, macOS asks for them again after each upgrade.
+
+**Advanced: without Homebrew.** You can build from a checkout (`./scripts/build.sh`, which also needs Xcode) or, once [Releases](https://github.com/Grynn/umark/releases) has a build, unzip a release into `~/Applications` without needing Xcode. [INSTALL.md](INSTALL.md#advanced-install-without-homebrew) covers both. Release builds are signed ad hoc and aren't notarized, so macOS needs one extra step to open them.
 
 **Then grant permissions.** While Accessibility is missing, umark opens its **Settings** window when it starts (without taking focus). The window lists each macOS permission, what it's for and whether it's granted. It has buttons that open the right page of System Settings, and it updates as you flip switches. You can open it later from the gear in the menu-bar list. **Accessibility** is the only permission umark requires; grant the others when you want those features.
 
@@ -82,7 +85,7 @@ This builds the app, installs it to `~/Applications/umark.app` and starts it. Lo
 To check everything from a terminal (or have your agent check it):
 
 ```bash
-~/Applications/umark.app/Contents/MacOS/umark doctor
+umark doctor     # without Homebrew: ~/Applications/umark.app/Contents/MacOS/umark doctor
 ```
 
 ## Using it
@@ -135,10 +138,10 @@ Each Mac appends only to its own history file, so syncing never conflicts. The l
 
 ## Command line
 
-The app binary doubles as a command-line tool, for scripts and agents:
+The app binary doubles as a command-line tool, for scripts and agents. Homebrew puts it on your `PATH` as `umark`. Otherwise it's inside the app:
 
 ```bash
-U=~/Applications/umark.app/Contents/MacOS/umark
+U=umark   # or ~/Applications/umark.app/Contents/MacOS/umark without Homebrew
 $U doctor [--json]          # permissions and setup of the running app (exit 0 ready, 1 not ready, 2 not running)
 $U settings                 # open the Settings window
 $U capture [bundle-id]      # print the link ⌃H would make for the front (or named) app
@@ -152,7 +155,7 @@ $U version
 ## Limitations
 
 - The hotkey is fixed at ⌃H. In terminals and Emacs, ⌃H means backspace, and umark takes it from them. Hookmark also uses ⌃H by default, so change Hookmark's shortcut if you use both.
-- Release builds are signed ad hoc. macOS may ask for permissions again after you update.
+- Without an Apple Development certificate, umark is signed ad hoc, and macOS may ask for permissions again after you update. Release builds are always signed ad hoc.
 - Gmail and Roam-in-browser features that need page JavaScript stay off until you enable *Allow JavaScript from Apple Events* in your browser. Until then you get a search link (Gmail) or the page link (Roam).
 
 ## Contributing
