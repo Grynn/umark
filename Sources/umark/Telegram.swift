@@ -14,6 +14,8 @@ enum Telegram {
     static let linkItems: Set<String> = ["Copy Post Link", "Copy Message Link"]
 
     static func capture(pid: pid_t) throws -> Captured {
+        // Untrusted, every AX call fails, which would read as "no chat open".
+        guard AXIsProcessTrusted() else { throw CaptureError("grant umark Accessibility to link from Telegram") }
         // Menus are windows too (AXDialog), so pick the one holding the chat.
         func messagesList(_ w: AXUIElement) -> AXUIElement? {
             AX.children(w).first { AX.role($0) == "AXList" && AX.string($0, kAXTitleAttribute) == "Messages" }

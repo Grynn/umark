@@ -43,6 +43,8 @@ enum Roam {
     // MARK: Desktop app (Electron) via Accessibility
 
     static func captureDesktop(pid: pid_t) throws -> Target {
+        // Untrusted, every AX call fails, which would read as "no window".
+        guard AXIsProcessTrusted() else { throw CaptureError("grant umark Accessibility to link from Roam") }
         AX.enableWebAccessibility(pid)
         let app = AX.app(pid)
         guard let window = AX.focusedWindow(pid) else { throw CaptureError("Roam has no window") }
