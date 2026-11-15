@@ -8,12 +8,14 @@ enum Gmail {
     /// `js` runs page JavaScript, or throws when the browser doesn't allow it.
     static func capture(url: String, title: String, webArea: AXUIElement?,
                         js: (String) throws -> String) -> Captured {
-        if openThread(url) { return .web(url: url, title: subject(fromTitle: title)) }
+        let base = url.components(separatedBy: "#")[0].components(separatedBy: "?")[0]
+        if openThread(url) {
+            return .web(url: exactThreadURL(url, js: js) ?? url, title: subject(fromTitle: title))
+        }
         guard let webArea, let row = selectedRow(webArea) else {
             return .web(url: url, title: subject(fromTitle: title))
         }
         let subj = rowText(row, cls: "bog") ?? "Email"
-        let base = url.components(separatedBy: "#")[0].components(separatedBy: "?")[0]
 
         // The thread id is only in the DOM (data-legacy-thread-id), not in AX.
         // Row ids like ":4vl" are per page, so another Gmail window can reuse
@@ -46,6 +48,59 @@ enum Gmail {
         if last.count == 16, last.allSatisfy(\.isHexDigit) { return true }
         return last.count >= 20 && last.allSatisfy { $0.isASCII && ($0.isLetter || $0.isNumber) }
             && last.contains(where: \.isUppercase) && last.contains(where: \.isLowercase)
+    }
+
+    /// An open email's link as "#all/<16 hex>". That hex is the thread id the
+    /// Gmail API uses, so the link can be looked up as well as opened; the
+    /// "#inbox/FMfcg…" token Gmail puts in the address bar can't be searched.
+    /// nil keeps the URL as it is (it already ends in the hex id, or no id).
+    static func exactThreadURL(_ url: String, js: (String) throws -> String) -> String? {
+        guard let hash = url.split(separator: "#", maxSplits: 1).dropFirst().first,
+              let last = hash.prefix(while: { $0 != "?" }).split(separator: "/").last else { return nil }
+        if last.count == 16, last.allSatisfy(\.isHexDigit) { return nil }
+        let base = url.components(separatedBy: "#")[0].components(separatedBy: "?")[0]
+        if let id = threadID(fromToken: String(last)) { return base + "#all/" + id }
+        // Tokens that don't decode to a thread-f id (e.g. "thread-a:" ones):
+        // the open thread's subject heading carries the id in the DOM.
+        let code = "(function(){var h=document.querySelector('h2[data-legacy-thread-id]');"
+            + "return h?h.getAttribute('data-legacy-thread-id'):''})()"
+        if let id = try? js(code), id.count == 16, id.allSatisfy(\.isHexDigit) {
+            return base + "#all/" + id.lowercased()
+        }
+        return nil
+    }
+
+    /// Gmail's address-bar token ("FMfcgz…") is base64 text written in a
+    /// 40-letter consonant alphabet. Re-spelling it in base64 and decoding
+    /// gives "f:<decimal>", the thread-f id; in hex that is the API thread id.
+    static func threadID(fromToken token: String) -> String? {
+        let from = Array("BCDFGHJKLMNPQRSTVWXZbcdfghjklmnpqrstvwxz")
+        let to = Array("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/")
+        var digits: [Int] = []
+        for c in token {
+            guard let d = from.firstIndex(of: c) else { return nil }
+            digits.append(d)
+        }
+        // Base 40 -> base 64 by long division (the number is ~170 bits).
+        var out: [Int] = []
+        while digits.contains(where: { $0 != 0 }) {
+            var rem = 0, next: [Int] = []
+            for d in digits {
+                let v = rem * from.count + d
+                let q = v / to.count
+                rem = v % to.count
+                if !next.isEmpty || q != 0 { next.append(q) }
+            }
+            out.append(rem)
+            digits = next
+        }
+        var b64 = String(out.reversed().map { to[$0] })
+        while b64.count % 4 != 0 { b64 += "=" }
+        guard let data = Data(base64Encoded: b64), let text = String(data: data, encoding: .utf8) else { return nil }
+        let dec = text.hasPrefix("thread-f:") ? text.dropFirst(9) : text.hasPrefix("f:") ? text.dropFirst(2) : ""
+        guard !dec.isEmpty, dec.allSatisfy(\.isASCII), let n = UInt64(dec) else { return nil }
+        let hex = String(n, radix: 16)
+        return String(repeating: "0", count: max(0, 16 - hex.count)) + hex
     }
 
     /// "Subject - me@gmail.com - Gmail" (or "… - Company Mail") -> "Subject"

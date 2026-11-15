@@ -99,6 +99,31 @@ final class GmailTests: XCTestCase {
         for (url, open) in cases { XCTAssertEqual(Gmail.openThread(url), open, url) }
     }
 
+    // Synthetic tokens: "f:1700000000000000001" and "f:1234567890123456789"
+    // spelled the way Gmail spells its address-bar tokens.
+    func testThreadIDFromToken() {
+        XCTAssertEqual(Gmail.threadID(fromToken: "FMfcgzGkXSRKPQtjSPPRjVsgqPgkMmJC"), "17979cfe362a0001")
+        XCTAssertEqual(Gmail.threadID(fromToken: "FMfcgxJFkKXjHFwZQDkLhqPlhNlLWGrW"), "112210f47de98115")
+        XCTAssertNil(Gmail.threadID(fromToken: "FMfcgzSyntheticThreadIdForTestsOnly"))  // vowels: not a token
+        XCTAssertNil(Gmail.threadID(fromToken: ""))
+    }
+
+    func testExactThreadURL() {
+        let noJS: (String) throws -> String = { _ in throw CaptureError("no js") }
+        XCTAssertEqual(Gmail.exactThreadURL("https://mail.google.com/mail/u/0/#inbox/FMfcgzGkXSRKPQtjSPPRjVsgqPgkMmJC", js: noJS),
+                       "https://mail.google.com/mail/u/0/#all/17979cfe362a0001")
+        XCTAssertEqual(Gmail.exactThreadURL("https://mail.google.com/mail/u/1/#label/X/FMfcgxJFkKXjHFwZQDkLhqPlhNlLWGrW?projector=1", js: noJS),
+                       "https://mail.google.com/mail/u/1/#all/112210f47de98115")
+        // Already the hex id: keep the URL.
+        XCTAssertNil(Gmail.exactThreadURL("https://mail.google.com/mail/u/0/#search/foo/0123456789abcdef", js: noJS))
+        // Undecodable token: the page's id if JavaScript is allowed, else keep the URL.
+        let url = "https://mail.google.com/mail/u/0/#inbox/FMfcgzSyntheticThreadIdForTestsOnly"
+        XCTAssertNil(Gmail.exactThreadURL(url, js: noJS))
+        XCTAssertEqual(Gmail.exactThreadURL(url, js: { _ in "00ABCDEF12345678" }),
+                       "https://mail.google.com/mail/u/0/#all/00abcdef12345678")
+        XCTAssertNil(Gmail.exactThreadURL(url, js: { _ in "" }))
+    }
+
     func testSubjectFromTitle() {
         XCTAssertEqual(Gmail.subject(fromTitle: "Re: plan - A - me@example.com - Gmail"), "Re: plan - A")
         XCTAssertEqual(Gmail.subject(fromTitle: "Re: plan - me@example.com - Example Mail"), "Re: plan")

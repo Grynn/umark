@@ -26,7 +26,7 @@ swift test                          # unit tests; no permissions, apps or networ
 | `HotKey.swift` | Carbon global hotkey; needs no permission |
 | `Capture.swift` | `Capture.front(app)` picks a capturer by bundle id and returns `Captured` (`.web`, `.roam` or `.file`). Also Finder, Office, Safari, the generic `AXDocument` capturer, and `TextFragment` |
 | `Chromium.swift` | Chromium browsers and their web apps: the page from Accessibility, JavaScript sent as raw Apple Events to the browser's pid |
-| `Gmail.swift` | open email, else the first checked row (exact id via page JavaScript, else a search link), else the list |
+| `Gmail.swift` | open email (as `#all/<hex thread id>`, decoded from the address-bar token, else read from the page), else the first checked row (exact id via page JavaScript, else a search link), else the list |
 | `Roam.swift` | Roam desktop: the block being edited (AX), the highlighted block (⌘C, then decode `roam/data`), else the page; plus the in-browser JavaScript |
 | `Telegram.swift` | Telegram Desktop: right-clicks the message under the pointer (else the last visible one), presses Copy Post/Message Link, converts the t.me link to `tg://`; clipboard and pointer restored |
 | `Claude.swift` | Claude desktop app: the conversation from the claude.ai `AXWebArea`'s URL, mapped to its best link |
