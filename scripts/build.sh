@@ -57,8 +57,11 @@ VERSION=$(/usr/libexec/PlistBuddy -c "Print :CFBundleShortVersionString" "$APP/C
 
 # `find-identity -v` still lists revoked certificates (marked CSSMERR_TP_CERT_REVOKED);
 # macOS refuses to launch an app signed with one, so skip any marked identity.
-IDENTITY=$(security find-identity -p codesigning -v 2>/dev/null | grep -v CSSMERR | awk -F'"' '/Apple Development/ {print $2; exit}' || true)
-codesign --force --sign "${IDENTITY:--}" "$APP"
+# Sign by fingerprint: a renewed certificate keeps the old one's name, which codesign calls ambiguous.
+CERT=$(security find-identity -p codesigning -v 2>/dev/null | grep -v CSSMERR | grep '"Apple Development' | head -1 || true)
+IDENTITY=$(awk -F'"' '{print $2}' <<<"$CERT")
+HASH=$(awk '{print $2}' <<<"$CERT")
+codesign --force --sign "${HASH:--}" "$APP"
 if [[ -n "$IDENTITY" ]] && ! codesign --verify --strict "$APP" 2>/dev/null; then
     echo "warning: \"$IDENTITY\" doesn't verify (expired or revoked?); signing ad hoc instead" >&2
     IDENTITY=""
