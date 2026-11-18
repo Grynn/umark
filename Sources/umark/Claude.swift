@@ -8,7 +8,7 @@ enum Claude {
     static func capture(pid: pid_t) throws -> Captured {
         guard AXIsProcessTrusted() else { throw CaptureError("grant umark Accessibility to link from Claude") }
         AX.enableWebAccessibility(pid)
-        guard let window = AX.focusedWindow(pid) else { throw CaptureError("Claude has no window") }
+        guard let window = AX.focusedWindow(pid) else { throw CaptureError.noWindow("Claude") }
         // The tree is built lazily the first time it's requested.
         var area: AXUIElement?
         for _ in 0..<15 {

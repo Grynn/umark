@@ -122,7 +122,7 @@ enum Capture {
     static func generic(_ app: NSRunningApplication) throws -> Captured {
         let name = app.localizedName ?? "app"
         guard AXIsProcessTrusted() else { throw CaptureError("grant umark Accessibility to link from \(name)") }
-        guard let w = AX.focusedWindow(app.processIdentifier) else { throw CaptureError("\(name) has no window") }
+        guard let w = AX.focusedWindow(app.processIdentifier) else { throw CaptureError.noWindow(name) }
         if let doc = AX.string(w, kAXDocumentAttribute), let u = URL(string: doc) {
             if u.isFileURL { return .file(path: u.path, title: AX.string(w, kAXTitleAttribute) ?? u.lastPathComponent) }
             return .web(url: doc, title: AX.string(w, kAXTitleAttribute) ?? doc)

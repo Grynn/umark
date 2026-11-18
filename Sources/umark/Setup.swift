@@ -69,10 +69,13 @@ enum Setup {
             purpose: "press ⌃H in any app to copy a link",
             fix: "Another app holds ⌃H. Free it there, then quit and reopen umark."
                 + (installed("com.cogsciapps.hook") ? " Hookmark also uses ⌃H by default; change it in Hookmark's settings." : "")))
+        let ax = accessibility()
         checks.append(Check(
-            id: "accessibility", name: "Accessibility", state: AXIsProcessTrusted() ? .ok : .missing, required: true,
+            id: "accessibility", name: "Accessibility", state: ax ? .ok : .missing, required: true,
             purpose: "read the page in Chrome and web apps, the block in Roam, and other apps' documents",
-            fix: "System Settings › Privacy & Security › Accessibility: turn on umark."))
+            fix: AXIsProcessTrusted() && !ax
+                ? "macOS lists umark as allowed, but its access isn't working (usually after an update). In System Settings › Privacy & Security › Accessibility, turn umark off and on again."
+                : "System Settings › Privacy & Security › Accessibility: turn on umark."))
         for app in scripted where installed(app.id) {
             let state = automation(app.id)
             checks.append(Check(
@@ -93,6 +96,18 @@ enum Setup {
         return Report(version: version, app: Bundle.main.bundleURL.path, pid: getpid(), checked: Date(),
                       ready: checks.allSatisfy { !$0.required || $0.state == .ok }, store: Config.storeDir.path,
                       checks: checks, request: request)
+    }
+
+    /// Trusted *and* working: after an update macOS can keep reporting the app
+    /// as trusted while every Accessibility call fails, until the switch is
+    /// turned off and on. A real call is the only honest test.
+    static func accessibility() -> Bool {
+        guard AXIsProcessTrusted() else { return false }
+        var v: AnyObject?
+        switch AXUIElementCopyAttributeValue(AXUIElementCreateSystemWide(), kAXFocusedApplicationAttribute as CFString, &v) {
+        case .success, .noValue: return true
+        default: return false
+        }
     }
 
     static func installed(_ bundleID: String) -> Bool {

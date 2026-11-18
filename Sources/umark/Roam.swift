@@ -45,7 +45,7 @@ enum Roam {
     static func captureDesktop(pid: pid_t) throws -> Target {
         AX.enableWebAccessibility(pid)
         let app = AX.app(pid)
-        guard let window = AX.focusedWindow(pid) else { throw CaptureError("Roam has no window") }
+        guard let window = AX.focusedWindow(pid) else { throw CaptureError.noWindow("Roam") }
 
         var webArea: AXUIElement?
         var focused: AXUIElement?

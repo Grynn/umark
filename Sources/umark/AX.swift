@@ -173,3 +173,12 @@ extension AX {
         return CGRect(origin: origin, size: size)
     }
 }
+
+extension CaptureError {
+    /// For "no window" failures: when Accessibility is quietly broken, every app
+    /// looks windowless, so say what's really wrong.
+    static func noWindow(_ app: String) -> CaptureError {
+        Setup.accessibility() ? CaptureError("\(app) has no window")
+            : CaptureError("umark's Accessibility access isn't working: turn umark off and on in System Settings › Privacy & Security › Accessibility")
+    }
+}
