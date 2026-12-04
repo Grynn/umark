@@ -1,3 +1,4 @@
+import AppKit
 import Combine
 import Sparkle
 
@@ -37,12 +38,23 @@ final class Updater: NSObject, ObservableObject, SPUUpdaterDelegate {
 
     func updater(_ updater: SPUUpdater, willInstallUpdateOnQuit item: SUAppcastItem,
                  immediateInstallationBlock handler: @escaping () -> Void) -> Bool {
-        // Sparkle still installs on normal quit while Settings offers a restart.
+        // Keep the block: Sparkle ends the update cycle right after this call,
+        // with the update still waiting. Settings offers it as Restart to Update.
         installNow = handler
+        installWhenIdle()
         return true
     }
 
-    func updater(_ updater: SPUUpdater, didFinishUpdateCycleFor updateCheck: SPUUpdateCheck, error: Error?) {
-        installNow = nil
+    /// umark lives in the menu bar and is rarely quit, so "install on quit"
+    /// could wait for weeks. Relaunch into the update as soon as none of
+    /// umark's windows (the popover, Settings) is open; check again later if one is.
+    private func installWhenIdle() {
+        guard let install = installNow else { return }
+        let busy = NSApp.windows.contains { $0.isVisible && !$0.className.contains("StatusBar") }
+        if busy {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 60) { [weak self] in self?.installWhenIdle() }
+            return
+        }
+        install()
     }
 }
