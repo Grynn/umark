@@ -5,11 +5,12 @@
 #   ./scripts/build.sh --no-install  build only: build/umark.app
 #   ./scripts/build.sh --zip         build only, universal (Apple silicon + Intel), plus build/umark.zip (CI artifact, signed ad hoc)
 #
-# Signs with your first "Apple Development" certificate if you have one, so
-# macOS keeps umark's permissions across rebuilds. Otherwise signs ad hoc,
-# and macOS asks for permissions again after each rebuild.
-# UMARK_RELEASE=1 requires a certificate and builds both architectures for release.sh.
-# UMARK_SIGN_IDENTITY selects a signing identity by SHA-1 or exact name.
+# Signs with the self-signed "umark" certificate when the Keychain has it
+# (INSTALL.md, "Signing certificate"), else your first "Apple Development"
+# certificate, else ad hoc. macOS ties umark's permissions to the certificate,
+# so keep using one: an ad-hoc build needs the permissions granted again.
+# UMARK_RELEASE=1 requires the release identity and builds both architectures for release.sh.
+# UMARK_SIGN_IDENTITY selects a signing identity by SHA-1 or exact name (default for releases: umark).
 # UMARK_VERSION=1.2.3 (or v1.2.3) overrides the version in the built app.
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -70,16 +71,25 @@ VERSION=$(/usr/libexec/PlistBuddy -c "Print :CFBundleShortVersionString" "$APP/C
 # Sign by fingerprint: a renewed certificate keeps the old one's name, which codesign calls ambiguous.
 identity=-
 if [[ "$mode" != "--zip" ]]; then
-    identities=$(security find-identity -p codesigning -v)
-    # A name can match a renewed certificate; use the first valid match by hash.
-    identity=$(awk -F'"' -v wanted="${UMARK_SIGN_IDENTITY:-}" '
-        /CSSMERR/ || NF < 3 { next }
-        { split($1, fields, " "); hash = fields[2] }
-        (wanted == "" && $2 ~ /^Apple Development:/) ||
-          (wanted != "" && ($2 == wanted || toupper(wanted) == toupper(hash))) { print hash; exit }
-    ' <<<"$identities")
-    if [[ -z "$identity" && ( -n "${UMARK_SIGN_IDENTITY:-}" || "${UMARK_RELEASE:-0}" == 1 ) ]]; then
-        die "no matching code-signing identity in the Keychain"
+    # Without -v, so the self-signed certificate (CSSMERR_TP_NOT_TRUSTED: no CA
+    # vouches for it, which codesign doesn't need) is listed. Skip revoked and
+    # expired ones: macOS won't launch an app signed with them.
+    identities=$(security find-identity -p codesigning)
+    # Match by name or SHA-1, print the hash: a renewed certificate keeps the old one's name.
+    pick() {
+        awk -F'"' -v wanted="$1" '
+            /CSSMERR_TP_CERT_(REVOKED|EXPIRED)/ || NF < 3 { next }
+            { split($1, fields, " "); hash = fields[2] }
+            (wanted == "Apple Development:" && index($2, wanted) == 1) ||
+              $2 == wanted || toupper(wanted) == toupper(hash) { print hash; exit }
+        ' <<<"$identities"
+    }
+    if [[ -n "${UMARK_SIGN_IDENTITY:-}" || "${UMARK_RELEASE:-0}" == 1 ]]; then
+        identity=$(pick "${UMARK_SIGN_IDENTITY:-umark}")
+        [[ -n "$identity" ]] || die "no code-signing identity \"${UMARK_SIGN_IDENTITY:-umark}\" in the Keychain (INSTALL.md, \"Signing certificate\")"
+    else
+        identity=$(pick umark)
+        [[ -n "$identity" ]] || identity=$(pick "Apple Development:")
     fi
     identity=${identity:--}
 fi

@@ -151,7 +151,7 @@ $U version
 ## Limitations
 
 - The hotkey is fixed at ⌃H. In terminals and Emacs, ⌃H means backspace, and umark takes it from them. Hookmark also uses ⌃H by default, so change Hookmark's shortcut if you use both.
-- Release builds use a development certificate. On first open, macOS may require approval in Privacy & Security. Source builds signed ad hoc may need fresh permissions after each rebuild.
+- Releases are signed with umark's own self-signed certificate and aren't notarized. On first open, macOS may ask you to approve umark in System Settings › Privacy & Security. Source builds signed ad hoc need their permissions granted again after each rebuild.
 - Gmail and Roam-in-browser features that need page JavaScript stay off until you enable *Allow JavaScript from Apple Events* in your browser. Until then you get a search link (Gmail) or the page link (Roam).
 
 ## Contributing

@@ -91,7 +91,7 @@ The user is usually working while you run things.
 
 ## Release
 
-Build releases on the signing Mac. Set `UMARK_SIGN_IDENTITY` to the certificate name or SHA-1 to override the first valid Apple Development identity. Keep using the same identity for Accessibility. Sparkle uses a separate EdDSA key in the login Keychain under the bundle identifier. The public half is in `Resources/Info.plist`.
+Build releases on the signing Mac. Releases are signed with the self-signed `umark` code-signing certificate in its login Keychain; `build.sh` picks it by default and `UMARK_SIGN_IDENTITY` overrides it by name or SHA-1. Don't replace it casually: macOS ties every user's Accessibility grant to that certificate, so a new one makes everyone grant permissions again. Sparkle uses a separate EdDSA key in the login Keychain under the bundle identifier (`com.grynn.umark`). The public half is in `Resources/Info.plist`.
 
 ```bash
 scripts/release.sh --dry-run 0.3.0
@@ -115,7 +115,7 @@ scripts/release.sh tap 0.3.0
 
 ## Platform notes
 
-- **Permissions and signatures:** macOS ties permissions to the code signature. A build signed with an Apple Development certificate keeps them across rebuilds. An ad-hoc build doesn't, and the user has to grant them again.
+- **Permissions and signatures:** macOS ties permissions to the code signature. A build signed with the same certificate (the self-signed `umark` one, or an Apple Development one) keeps them across rebuilds. An ad-hoc build doesn't, and the user has to grant them again.
 - **Automation status:** `AEDeterminePermissionToAutomateTarget` can only check an app that is running. It returns -600 otherwise, which umark shows as `not-running`.
 - **Distributed notifications:** they reach an inactive (menu-bar) app only with `suspensionBehavior: .deliverImmediately`.
 - **status.json dates:** `JSONEncoder`'s `.iso8601` drops fractions of a second. Compare report times with a 1 s tolerance.

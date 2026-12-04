@@ -36,8 +36,8 @@ enum Setup {
     }
 
     static let statusFile = Config.home.appendingPathComponent("Library/Application Support/umark/status.json")
-    static let doctorNotification = Notification.Name("com.vishal.umark.doctor")
-    static let settingsNotification = Notification.Name("com.vishal.umark.settings")
+    static let doctorNotification = Notification.Name("com.grynn.umark.doctor")
+    static let settingsNotification = Notification.Name("com.grynn.umark.settings")
 
     static var version: String { Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "dev" }
 
@@ -181,7 +181,7 @@ enum Doctor {
     /// Another umark process (the app), not this command.
     static var appRunning: Bool {
         let me = getpid()
-        return NSRunningApplication.runningApplications(withBundleIdentifier: Bundle.main.bundleIdentifier ?? "com.vishal.umark")
+        return NSRunningApplication.runningApplications(withBundleIdentifier: Bundle.main.bundleIdentifier ?? "com.grynn.umark")
             .contains { $0.processIdentifier != me }
     }
 

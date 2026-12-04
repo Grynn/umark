@@ -43,7 +43,7 @@ Version 0.2.0 has no updater. **[USER]** Quit umark from its popover before repl
 brew install --cask grynn/tap/umark
 ```
 
-The cask installs the signed app at `~/Applications/umark.app` and links its CLI as `umark`. It needs a published release and the updated tap. **[USER]** Open the app and look for the link icon in the menu bar. If macOS blocks the first open, review the source of the download and use System Settings › Privacy & Security › **Open Anyway** if you trust it. Releases are development-signed and unnotarized.
+The cask installs the signed app at `~/Applications/umark.app` and links its CLI as `umark`. It needs a published release and the updated tap. **[USER]** Open the app and look for the link icon in the menu bar. If macOS blocks the first open, review the source of the download and use System Settings › Privacy & Security › **Open Anyway** if you trust it. Releases are signed with umark's own self-signed certificate and aren't notarized, so macOS can't vouch for them.
 
 ### Advanced: install without Homebrew
 
@@ -63,6 +63,32 @@ The script builds, signs and starts the app. Use `./scripts/build.sh --no-instal
 pgrep -x umark
 ~/Applications/umark.app/Contents/MacOS/umark version
 ```
+
+### Signing certificate
+
+macOS ties umark's permissions to the certificate that signs it. `build.sh` signs with a code-signing certificate named `umark` from the login Keychain if there is one, else the first Apple Development certificate, else ad hoc, and then macOS asks for the permissions again after every rebuild. To make your own `umark` certificate once (self-signed: `codesign` doesn't need a certificate authority to vouch for it):
+
+```bash
+cat > /tmp/umark-cert.cfg <<'CFG'
+[req]
+distinguished_name = dn
+prompt = no
+x509_extensions = ext
+[dn]
+CN = umark
+[ext]
+basicConstraints = critical, CA:false
+keyUsage = critical, digitalSignature
+extendedKeyUsage = critical, codeSigning
+CFG
+cd "$(mktemp -d)"
+/usr/bin/openssl req -x509 -newkey rsa:2048 -nodes -keyout key.pem -out cert.pem -days 7300 -config /tmp/umark-cert.cfg
+/usr/bin/openssl pkcs12 -export -inkey key.pem -in cert.pem -name umark -out umark.p12 -passout pass:umark
+security import umark.p12 -k ~/Library/Keychains/login.keychain-db -P umark -T /usr/bin/codesign
+rm -P key.pem umark.p12
+```
+
+Your certificate isn't the one the releases use, so moving between a source build and a release means granting the permissions once more.
 
 ## 3. Grant permissions [USER]
 
@@ -143,9 +169,11 @@ umark Settings › General › **Launch at login**.
 
 ## Update
 
-From 0.3.0 on, the running app checks for updates at launch and every six hours. Sparkle verifies the signed feed and download, then installs the update on quit. For an immediate check, open Settings and click **Check for Updates…**. Once a background download is ready, click **Restart to Update** to install it immediately.
+From 0.3.0 on, the running app checks for updates at launch and every six hours. Sparkle verifies the signed feed and download, then restarts umark into the update as soon as its popover and Settings window are closed. For an immediate check, open Settings and click **Check for Updates…**. Once a background download is ready, click **Restart to Update** to install it immediately.
 
 Keep the app at the same path. When moving from an ad-hoc or differently signed build, **[USER]** may need to grant permissions once more. Check with `umark doctor`.
+
+From 0.2.0 to 0.3.0, umark's bundle id changes to `com.grynn.umark` and its signing certificate to umark's own. **[USER]** grants Accessibility (and any Automation) once more, and turns **Launch at login** back on in Settings if it was on.
 
 ## Uninstall
 
@@ -153,7 +181,7 @@ Keep the app at the same path. When moving from an ad-hoc or differently signed 
 pkill -x umark
 brew uninstall --cask grynn/tap/umark   # for a cask install
 rm -rf ~/Applications/umark.app "$HOME/Library/Application Support/umark"
-tccutil reset All com.vishal.umark      # forget umark's permissions
+tccutil reset All com.grynn.umark      # forget umark's permissions
 ```
 
 The link history is left alone, because it's the user's data. It's in `Dropbox/Apps/umark/` or `iCloud Drive/umark/`. If umark was set to launch at login, **[USER]** removes it in System Settings › General › Login Items.
@@ -170,7 +198,7 @@ The link history is left alone, because it's the user's data. It's in `Dropbox/A
 | Dropbox or OneDrive files get `umark://` links | the `note:` from `~/Applications/umark.app/Contents/MacOS/umark link <file>` | install or reconnect rclone (step 5) |
 | `doctor` exits 2, "umark isn't running" | `pgrep -x umark` | Tell the user (rule 6), then `open -g ~/Applications/umark.app`. If it quits again at once, run `~/Applications/umark.app/Contents/MacOS/umark link "$HOME"` (it doesn't start the app) and read the error. `no Dropbox or iCloud Drive folder found` → create `~/.config/umark/config.json` with `{ "store": "~/<a folder for the history>" }`. `bad …/config.json` → fix or delete that file. |
 | `doctor` exits 2, "umark didn't answer" | an older umark is still running | Tell the user (rule 6), then `pkill -x umark; sleep 1; open -g ~/Applications/umark.app` and rerun doctor |
-| Settings shows a permission as granted but the toast says it isn't | the app was rebuilt with a different signature | **[USER]** turns the permission off and on again in System Settings, or `tccutil reset All com.vishal.umark`, then grants it again |
+| Settings shows a permission as granted but the toast says it isn't | the app was rebuilt with a different signature | **[USER]** turns the permission off and on again in System Settings, or `tccutil reset All com.grynn.umark`, then grants it again |
 
 ## Reference: `umark doctor --json`
 
