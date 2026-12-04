@@ -12,6 +12,22 @@ usage: umark doctor [--json]         permissions and setup of the running app (e
        umark link <path>             print the link for a file (cloud share link if possible)
        umark version
 """
+// Homebrew links `umark` on the PATH to the executable inside umark.app.
+// Started through that link, Bundle.main can't find the bundle (no Info.plist:
+// version "dev", no bundle id for Sparkle or permissions), so run again from
+// the real path.
+if Bundle.main.bundleIdentifier == nil {
+    var size = UInt32(PATH_MAX)
+    var buf = [CChar](repeating: 0, count: Int(size))
+    if _NSGetExecutablePath(&buf, &size) == 0, let real = realpath(buf, nil) {
+        let path = String(cString: real)
+        free(real)
+        if path != String(cString: buf), path.hasSuffix(".app/Contents/MacOS/umark") {
+            execv(path, ([path] + CommandLine.arguments.dropFirst()).map { strdup($0) } + [nil])
+        }
+    }
+}
+
 let args = CommandLine.arguments.dropFirst()
 if let cmd = args.first {
     do {

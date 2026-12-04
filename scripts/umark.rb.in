@@ -12,5 +12,7 @@ cask "umark" do
 
   # Keep the location stable across upgrades for macOS permissions.
   app "umark.app", target: "~/Applications/umark.app"
-  binary "umark.app/Contents/MacOS/umark"
+  # The app has moved by the time binaries link, so link from where it now is.
+  # umark re-runs itself from the real path, so the link finds its bundle.
+  binary "#{Dir.home}/Applications/umark.app/Contents/MacOS/umark"
 end
