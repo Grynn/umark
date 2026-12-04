@@ -1,5 +1,4 @@
 import AppKit
-import ServiceManagement
 import SwiftUI
 
 final class LinksModel: ObservableObject {
@@ -48,21 +47,32 @@ enum Clipboard {
     }
 }
 
+/// One grid for the popover: the search field, the rows and the footer share
+/// a leading edge, and rows keep a fixed trailing column for time and copy.
+private enum Metrics {
+    static let inset: CGFloat = 12
+    static let icon: CGFloat = 20
+    static let gap: CGFloat = 10
+}
+
 struct LinksView: View {
     @ObservedObject var model: LinksModel
     @FocusState private var searchFocused: Bool
-    @State private var launchAtLogin = SMAppService.mainApp.status == .enabled
 
     var body: some View {
         VStack(spacing: 0) {
-            HStack(spacing: 6) {
-                Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
+            HStack(spacing: Metrics.gap) {
+                Image(systemName: "magnifyingglass")
+                    .foregroundStyle(.secondary)
+                    .frame(width: Metrics.icon)
                 TextField("Search bookmarks", text: $model.query)
                     .textFieldStyle(.plain)
+                    .font(.title3)
                     .focused($searchFocused)
                     .onSubmit { openSelectedOrFirst() }
             }
-            .padding(10)
+            .padding(.horizontal, Metrics.inset)
+            .padding(.vertical, 10)
             Divider()
 
             if model.setupIncomplete {
@@ -72,7 +82,7 @@ struct LinksView: View {
                 }
                 .buttonStyle(.borderless)
                 .foregroundStyle(.orange)
-                .padding(.horizontal, 10)
+                .padding(.horizontal, Metrics.inset)
                 .padding(.vertical, 6)
                 Divider()
             }
@@ -83,40 +93,40 @@ struct LinksView: View {
                     .foregroundStyle(.secondary)
                 Spacer()
             } else {
+                // The plain list's own insets differ from the search field's, so
+                // set them: icons line up under the magnifying glass.
                 List(model.filtered, selection: $model.selection) { l in
-                    LinkRow(link: l)
+                    LinkRow(link: l, selected: model.selection == l.id)
                         .tag(l.id)
                         .contentShape(Rectangle())
                         .onTapGesture(count: 2) { model.onOpen(l) }
                         .contextMenu { menu(for: l) }
+                        .listRowInsets(EdgeInsets(top: 5, leading: Metrics.inset - 6, bottom: 5, trailing: Metrics.inset - 6))
+                        .listRowSeparator(.hidden)
                 }
                 .listStyle(.plain)
+                .scrollContentBackground(.hidden)
                 .onKeyPress(.return) { openSelectedOrFirst(); return .handled }
             }
 
             Divider()
-            HStack {
-                Toggle("Launch at login", isOn: $launchAtLogin)
-                    .toggleStyle(.checkbox)
-                    .font(.caption)
-                    .onChange(of: launchAtLogin) { _, on in
-                        try? on ? SMAppService.mainApp.register() : SMAppService.mainApp.unregister()
-                    }
+            // Launch at login lives in Settings; the footer keeps to actions.
+            HStack(spacing: 14) {
+                Text(model.links.count == 1 ? "1 bookmark" : "\(model.links.count) bookmarks")
+                    .foregroundStyle(.secondary)
                 Spacer()
-                Button {
-                    NSWorkspace.shared.open(model.store.dir)
-                } label: { Image(systemName: "folder") }
-                    .buttonStyle(.borderless)
-                    .help(model.store.dir.path)
+                Button { NSWorkspace.shared.open(model.store.dir) } label: { Image(systemName: "folder") }
+                    .help("Show the history folder")
+                    .accessibilityLabel("Show the history folder")
                 Button { model.onSettings() } label: { Image(systemName: "gearshape") }
-                    .buttonStyle(.borderless)
                     .help("Settings and permissions")
+                    .accessibilityLabel("Settings")
                 Button("Quit") { NSApp.terminate(nil) }
-                    .buttonStyle(.borderless)
-                    .font(.caption)
             }
-            .padding(.horizontal, 10)
-            .padding(.vertical, 6)
+            .buttonStyle(.borderless)
+            .font(.callout)
+            .padding(.horizontal, Metrics.inset)
+            .padding(.vertical, 8)
         }
         .frame(width: 440, height: 520)
         .onAppear { searchFocused = true }
@@ -147,41 +157,66 @@ struct LinksView: View {
 
 struct LinkRow: View {
     let link: Link
+    var selected = false
+    @State private var hovering = false
 
     var body: some View {
-        HStack(spacing: 8) {
+        HStack(spacing: Metrics.gap) {
             Image(nsImage: icon)
                 .resizable()
-                .frame(width: 20, height: 20)
-            VStack(alignment: .leading, spacing: 1) {
-                Text(link.title.isEmpty ? link.url : link.title)
-                    .lineLimit(1)
-                    .truncationMode(.middle)
+                .frame(width: Metrics.icon, height: Metrics.icon)
+            VStack(alignment: .leading, spacing: 2) {
+                // Time sits on the title's baseline, right-aligned, so the
+                // column reads straight down the list.
+                HStack(alignment: .firstTextBaseline, spacing: 8) {
+                    Text(link.title.isEmpty ? link.url : link.title)
+                        .lineLimit(1)
+                        .truncationMode(.tail)
+                        .layoutPriority(1)
+                    Spacer(minLength: 0)
+                    Text(link.created, format: .relative(presentation: .numeric, unitsStyle: .narrow))
+                        .font(.caption)
+                        .monospacedDigit()
+                        .foregroundStyle(.secondary)
+                        .fixedSize()
+                }
                 HStack(spacing: 4) {
-                    if link.kind == .cloud { Image(systemName: "icloud").font(.caption2) }
-                    if link.note != nil { Image(systemName: "exclamationmark.triangle").font(.caption2).help(link.note ?? "") }
-                    Text(subtitle).lineLimit(1).truncationMode(.middle)
+                    if link.kind == .cloud { Image(systemName: "icloud") }
+                    if link.note != nil { Image(systemName: "exclamationmark.triangle").help(link.note ?? "") }
+                    Text(subtitle)
+                        .lineLimit(1)
+                        .truncationMode(link.path != nil || link.cloud != nil ? .middle : .tail)
                 }
                 .font(.caption)
                 .foregroundStyle(.secondary)
             }
-            Spacer(minLength: 4)
-            Text(link.created, format: .relative(presentation: .numeric, unitsStyle: .narrow))
-                .font(.caption2)
-                .foregroundStyle(.tertiary)
-            Button {
-                Clipboard.copy(link)
-            } label: { Image(systemName: "doc.on.doc") }
+            // A fixed column, shown on hover or selection: a copy icon on every
+            // row was noise, and reserving the space keeps the times aligned.
+            Button { Clipboard.copy(link) } label: { Image(systemName: "doc.on.doc") }
                 .buttonStyle(.borderless)
                 .help("Copy link")
+                .accessibilityLabel("Copy link")
+                .frame(width: 20)
+                .opacity(hovering || selected ? 1 : 0)
         }
         .padding(.vertical, 2)
+        .onHover { hovering = $0 }
     }
 
     private var subtitle: String {
         if let p = link.cloud { return "\(p.provider): \(p.path)" }
         if let p = link.path { return (p as NSString).abbreviatingWithTildeInPath }
-        return link.url
+        return Self.display(link.url)
+    }
+
+    /// "https://www.example.com/a/b?q" -> "example.com/a/b?q": the scheme and
+    /// "www." are the same on almost every row and push the useful part out.
+    static func display(_ url: String) -> String {
+        guard let r = url.range(of: "://"), ["http", "https"].contains(url[..<r.lowerBound].lowercased()) else { return url }
+        var rest = String(url[r.upperBound...])
+        if rest.lowercased().hasPrefix("www.") { rest.removeFirst(4) }
+        if rest.hasSuffix("/"), rest.filter({ $0 == "/" }).count == 1 { rest.removeLast() }
+        return rest
     }
 
     private var icon: NSImage {
