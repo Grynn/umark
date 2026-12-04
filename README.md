@@ -29,6 +29,8 @@ Press **⌃H** (Control-H). umark works out the most specific thing in the front
 | **Roam Research**, desktop app or browser tab | the block you're editing or have highlighted; else the page. Daily Notes links to today's page |
 | **Telegram Desktop** | the message under the pointer, else the chat, as a `tg://` link that opens it in Telegram. Telegram has no links for private chats and small groups, so those get a `umark://telegram` bookmark that opens Telegram and searches for the chat by name |
 | **Claude** desktop app | the open conversation. Chats and cloud sessions get their claude.ai link, which opens on any device; local Code and Cowork sessions get a `claude://` link that opens in the app on that Mac |
+| **ChatGPT** desktop app | the open ChatGPT conversation, as a private `https://chatgpt.com/c/…` link you can open while signed in to the same account |
+| **Codex** chats in the ChatGPT or Codex desktop app | the open thread, as a `codex://threads/…` link. Open a local thread on the Mac that holds it |
 | **Apple Notes** | the selected note, as the same `applenotes:` link Notes itself uses. That needs Full Disk Access and an iCloud note; otherwise you get a `umark://note` link that opens on this Mac |
 | **Word, Excel, PowerPoint** | the open document (Excel adds the sheet name to the title) |
 | **Any other app** | the document in the front window, if the app reports one |
@@ -134,6 +136,7 @@ Each Mac appends only to its own history file, so syncing never conflicts. The l
 - For Notes links, it opens Notes' database read-only and reads two values: the selected note's id and its owner.
 - It goes online only for files in Dropbox, OneDrive or Google Drive, to look the file up and, for Dropbox, create a private share link. That goes through rclone and the provider's API, using your rclone login.
 - To get a highlighted Roam block, it sends ⌘C to Roam, reads the block id from the clipboard, and then puts your clipboard back.
+- In the ChatGPT desktop app, umark can read the conversation URL from the chat title menu. For Codex, it can invoke the app’s **Copy deeplink** command. Both use the existing Accessibility permission.
 - Nothing else leaves your Mac. There's no analytics.
 
 ## Command line
