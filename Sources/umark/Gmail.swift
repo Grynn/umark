@@ -8,12 +8,12 @@ enum Gmail {
     /// `js` runs page JavaScript, or throws when the browser doesn't allow it.
     static func capture(url: String, title: String, webArea: AXUIElement?,
                         js: (String) throws -> String) -> Captured {
-        if openThread(url) { return .web(url: url, title: subject(fromTitle: title)) }
+        let base = url.components(separatedBy: "#")[0].components(separatedBy: "?")[0]
+        if let token = threadToken(url) { return openEmail(url: url, base: base, token: token, title: title, js: js) }
         guard let webArea, let row = selectedRow(webArea) else {
             return .web(url: url, title: subject(fromTitle: title))
         }
         let subj = rowText(row, cls: "bog") ?? "Email"
-        let base = url.components(separatedBy: "#")[0].components(separatedBy: "?")[0]
 
         // The thread id is only in the DOM (data-legacy-thread-id), not in AX.
         // Row ids like ":4vl" are per page, so another Gmail window can reuse
@@ -35,17 +35,80 @@ enum Gmail {
         return .web(url: base + "#search/" + searchQuery(subject: subj, date: rowDate(row)), title: subj, note: note)
     }
 
+    /// The open email's link, rewritten to "#all/<hex thread id>". That id is
+    /// the one the Gmail API (and so agents using gog) take, where the
+    /// "FMfcgz…" token Gmail puts in its own URLs is opaque to them.
+    private static func openEmail(url: String, base: String, token: String, title: String,
+                                  js: (String) throws -> String) -> Captured {
+        let subj = subject(fromTitle: title)
+        if let id = threadID(token: token) { return .web(url: base + "#all/" + id, title: subj) }
+
+        // Threads you started have tokens that don't decode to an API id
+        // ("a:r-…"), so read the id from the open thread's subject heading.
+        // Gmail keeps threads opened earlier in hidden views: take the visible one.
+        let code = "(function(){var h=[].slice.call(document.querySelectorAll('h2[data-legacy-thread-id]'))"
+            + ".filter(function(e){return e.offsetParent!==null})[0];"
+            + "return h?h.getAttribute('data-legacy-thread-id'):''})()"
+        var note = "Gmail's own link — turn on Allow JavaScript from Apple Events to include the email id"
+        do {
+            if let id = threadID(token: try js(code)) { return .web(url: base + "#all/" + id, title: subj) }
+            note = "Gmail's own link — couldn't read the email id from the page"
+        } catch {}
+        return .web(url: url, title: subj, note: note)
+    }
+
+    static func openThread(_ url: String) -> Bool { threadToken(url) != nil }
+
     /// "#inbox/FMfcgz…", "#label/X/…", "#search/q/<16 hex>": a thread id
     /// follows the view, which is one segment ("#inbox") or two ("#label/X").
-    static func openThread(_ url: String) -> Bool {
-        guard let hash = url.split(separator: "#", maxSplits: 1).dropFirst().first else { return false }
+    static func threadToken(_ url: String) -> String? {
+        guard let hash = url.split(separator: "#", maxSplits: 1).dropFirst().first else { return nil }
         let path = hash.prefix { $0 != "?" }.split(separator: "/")
-        guard let view = path.first else { return false }
+        guard let view = path.first else { return nil }
         let needs = ["label", "search", "category", "advanced-search"].contains(String(view)) ? 3 : 2
-        guard path.count >= needs, let last = path.last else { return false }
-        if last.count == 16, last.allSatisfy(\.isHexDigit) { return true }
-        return last.count >= 20 && last.allSatisfy { $0.isASCII && ($0.isLetter || $0.isNumber) }
+        guard path.count >= needs, let last = path.last else { return nil }
+        if last.count == 16, last.allSatisfy(\.isHexDigit) { return String(last) }
+        let token = last.count >= 20 && last.allSatisfy { $0.isASCII && ($0.isLetter || $0.isNumber) }
             && last.contains(where: \.isUppercase) && last.contains(where: \.isLowercase)
+        return token ? String(last) : nil
+    }
+
+    /// The Gmail API thread id (hex) for a URL token, or nil.
+    ///
+    /// A token like "FMfcgz…" is base64 of "f:<decimal>" (Gmail's
+    /// "thread-f:" permanent id) with the base64 digits re-based into a
+    /// 40-consonant alphabet. That decimal in hex is the API thread id, which
+    /// Gmail's own "#all/<id>" URLs also open. Ids of threads you started
+    /// ("a:r-…") have no API equivalent, so those return nil. A 16-hex token
+    /// is already the API id.
+    static func threadID(token: String) -> String? {
+        if (1...16).contains(token.count), token.allSatisfy(\.isHexDigit) {
+            return token.count >= 12 ? token.lowercased() : nil
+        }
+        let consonants = Array("BCDFGHJKLMNPQRSTVWXZbcdfghjklmnpqrstvwxz")
+        let base64 = Array("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/")
+        var digits: [Int] = []
+        for c in token {
+            guard let d = consonants.firstIndex(of: c) else { return nil }
+            digits.append(d)
+        }
+        // Base 40 -> base 64 by repeated long division (the number is ~170 bits).
+        var out: [Character] = []
+        while !digits.isEmpty {
+            var rem = 0, quotient: [Int] = []
+            for d in digits {
+                let v = rem * 40 + d
+                if !quotient.isEmpty || v / 64 > 0 { quotient.append(v / 64) }
+                rem = v % 64
+            }
+            out.append(base64[rem])
+            digits = quotient
+        }
+        var b64 = String(out.reversed())
+        b64 += String(repeating: "=", count: (4 - b64.count % 4) % 4)
+        guard let data = Data(base64Encoded: b64), let text = String(data: data, encoding: .utf8),
+              text.hasPrefix("f:"), let n = UInt64(text.dropFirst(2)), n > 0 else { return nil }
+        return String(n, radix: 16)
     }
 
     /// "Subject - me@gmail.com - Gmail" (or "… - Company Mail") -> "Subject"

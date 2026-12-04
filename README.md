@@ -25,7 +25,7 @@ Press **⌃H** (Control-H). umark works out the most specific thing in the front
 | **Finder** | the selected file or folder; with nothing or several items selected, the front window's folder (the Desktop if no window is open) |
 | **Chrome, Arc, Edge, Brave, Vivaldi** (and web apps installed from them) | the page. If you selected text, a link that jumps to that text (`#:~:text=…`) |
 | **Safari** | the page. If you selected text, a link that jumps to that text |
-| **Gmail**, in a browser tab or a web app installed from Chrome, Arc, Edge, Brave or Vivaldi | the open email; else the first email you checked in the list; else the list |
+| **Gmail**, in a browser tab or a web app installed from Chrome, Arc, Edge, Brave or Vivaldi | the open email; else the first email you checked in the list; else the list. Email links carry the Gmail API thread id (`#all/1a2b…`), the id `gog` and other Gmail API tools take |
 | **Roam Research**, desktop app or browser tab | the block you're editing or have highlighted; else the page. Daily Notes links to today's page |
 | **Telegram Desktop** | the message under the pointer, else the chat, as a `tg://` link that opens it in Telegram. Telegram has no links for private chats and small groups, so those get a `umark://telegram` bookmark that opens Telegram and searches for the chat by name |
 | **Claude** desktop app | the open conversation. Chats and cloud sessions get their claude.ai link, which opens on any device; local Code and Cowork sessions get a `claude://` link that opens in the app on that Mac |
@@ -43,7 +43,7 @@ Hookmark pioneered "copy a link to whatever you're looking at" on the Mac, and i
 - **Standard links first.** When something already has a real link, umark copies that link:
   - web URLs, including links to selected text
   - Roam block URLs
-  - Gmail thread URLs
+  - Gmail thread URLs, with the thread id in the clear
   - Apple Notes `applenotes:` links
   - private Dropbox, OneDrive and Google Drive share links
 

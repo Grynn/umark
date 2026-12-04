@@ -99,6 +99,41 @@ final class GmailTests: XCTestCase {
         for (url, open) in cases { XCTAssertEqual(Gmail.openThread(url), open, url) }
     }
 
+    func testThreadID() {
+        // Synthetic: base64("f:1311768467463790320") in Gmail's consonant alphabet.
+        XCTAssertEqual(Gmail.threadID(token: "FMfcgxRnmQQWmtVJncrvCZQhnqkrpSnB"), "123456789abcdef0")
+        // A thread you started ("a:r-…") has no API id.
+        XCTAssertNil(Gmail.threadID(token: "QgrcJHrhvWmQNtltrfdmhSCMPJfMnBZpWGG"))
+        XCTAssertEqual(Gmail.threadID(token: "0123456789ABCDEF"), "0123456789abcdef")
+        XCTAssertNil(Gmail.threadID(token: ""))
+        XCTAssertNil(Gmail.threadID(token: "FMfcgzSyntheticThreadIdForTestsOnly"))  // vowels: not a token
+        XCTAssertNil(Gmail.threadID(token: "p2"))
+    }
+
+    func testOpenEmailLinkHasThreadID() {
+        let url = "https://mail.google.com/mail/u/0/#search/has%3Aattachment/FMfcgxRnmQQWmtVJncrvCZQhnqkrpSnB"
+        let c = Gmail.capture(url: url, title: "Invoice - me@example.com - Gmail", webArea: nil) { _ in
+            XCTFail("no page JavaScript needed for a decodable token"); return ""
+        }
+        guard case let .web(link, title, note) = c else { return XCTFail("\(c)") }
+        XCTAssertEqual(link, "https://mail.google.com/mail/u/0/#all/123456789abcdef0")
+        XCTAssertEqual(title, "Invoice")
+        XCTAssertNil(note)
+    }
+
+    func testOpenEmailFallsBackToPageID() {
+        let url = "https://mail.google.com/mail/u/1/#sent/QgrcJHrhvWmQNtltrfdmhSCMPJfMnBZpWGG"
+        let c = Gmail.capture(url: url, title: "Plan - me@example.com - Gmail", webArea: nil) { _ in "19abcdef01234567" }
+        guard case let .web(link, _, _) = c else { return XCTFail("\(c)") }
+        XCTAssertEqual(link, "https://mail.google.com/mail/u/1/#all/19abcdef01234567")
+
+        struct Denied: Error {}
+        let d = Gmail.capture(url: url, title: "Plan - me@example.com - Gmail", webArea: nil) { _ in throw Denied() }
+        guard case let .web(kept, _, note) = d else { return XCTFail("\(d)") }
+        XCTAssertEqual(kept, url)
+        XCTAssertNotNil(note)
+    }
+
     func testSubjectFromTitle() {
         XCTAssertEqual(Gmail.subject(fromTitle: "Re: plan - A - me@example.com - Gmail"), "Re: plan - A")
         XCTAssertEqual(Gmail.subject(fromTitle: "Re: plan - me@example.com - Example Mail"), "Re: plan")
