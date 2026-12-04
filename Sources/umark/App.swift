@@ -10,10 +10,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var busy = false
     let store = Store(dir: Config.storeDir)
     private lazy var model = LinksModel(store: store)
+    @MainActor private lazy var updater = Updater()
     private let setup = SetupModel()
     private var settingsWindow: NSWindow?
 
     func applicationDidFinishLaunching(_ note: Notification) {
+        updater.start()
         statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
         statusItem.button?.image = NSImage(systemSymbolName: "link", accessibilityDescription: "umark: universal bookmarks")
         statusItem.button?.action = #selector(togglePopover)
@@ -48,18 +50,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     @objc private func doctorRequested(_ n: Notification) { setup.recheck(rclone: true, request: n.object as? String) }
 
-    @objc func showSettingsInFront() { showSettings(activate: true) }
+    @MainActor @objc func showSettingsInFront() { showSettings(activate: true) }
 
-    func showSettings(activate: Bool) {
+    @objc private func settingsWillClose(_ note: Notification) { setup.stopLive() }
+
+    @MainActor func showSettings(activate: Bool) {
         if settingsWindow == nil {
-            let w = NSWindow(contentViewController: NSHostingController(rootView: SettingsView(model: setup)))
+            let w = NSWindow(contentViewController: NSHostingController(rootView: SettingsView(model: setup, updater: updater)))
             w.title = "umark Settings"
             w.styleMask = [.titled, .closable, .miniaturizable]
             w.isReleasedWhenClosed = false
             w.center()
-            NotificationCenter.default.addObserver(forName: NSWindow.willCloseNotification, object: w, queue: .main) { [weak self] _ in
-                self?.setup.stopLive()
-            }
+            NotificationCenter.default.addObserver(self, selector: #selector(settingsWillClose(_:)),
+                                                   name: NSWindow.willCloseNotification, object: w)
             settingsWindow = w
         }
         setup.recheck(rclone: true)

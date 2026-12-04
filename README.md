@@ -58,22 +58,15 @@ Hookmark pioneered "copy a link to whatever you're looking at" on the Mac, and i
 
 ## Install
 
-You need macOS 15 or later and Xcode.
-
-**With Homebrew (recommended):**
+umark runs on macOS 15 or later. Install the signed release with Homebrew:
 
 ```bash
-brew install grynn/tap/umark
-umark install
+brew install --cask grynn/tap/umark
 ```
 
-Homebrew builds umark from source. `umark install` copies the app to `~/Applications/umark.app` and starts it. Look for the link icon in the menu bar. After `brew upgrade umark`, run `umark install` again.
+Open `~/Applications/umark.app`. If you already use the old source formula, follow the one-time [migration steps](INSTALL.md#moving-from-the-old-formula) first. You can also download the universal zip from [GitHub Releases](https://github.com/Grynn/umark/releases/latest). See [INSTALL.md](INSTALL.md) for first-open instructions or to build from source.
 
-While this repository is private, Homebrew fetches it with your GitHub login: run `gh auth login` and `gh auth setup-git` once first.
-
-If you have an Apple Development certificate (any Apple ID can make one in Xcode › Settings › Accounts), `umark install` signs with it, and macOS keeps umark's permissions when you upgrade. Without one, macOS asks for them again after each upgrade.
-
-**Advanced: without Homebrew.** You can build from a checkout (`./scripts/build.sh`, which also needs Xcode) or, once [Releases](https://github.com/Grynn/umark/releases) has a build, unzip a release into `~/Applications` without needing Xcode. [INSTALL.md](INSTALL.md#advanced-install-without-homebrew) covers both. Release builds are signed ad hoc and aren't notarized, so macOS needs one extra step to open them.
+umark checks GitHub at launch and every six hours. It downloads signed updates automatically and installs them when you quit. Settings shows the running version and build. Choose **Check for Updates…** for an immediate check or **Restart to Update** when a download is ready.
 
 **Then grant permissions.** While Accessibility is missing, umark opens its **Settings** window when it starts (without taking focus). The window lists each macOS permission, what it's for and whether it's granted. It has buttons that open the right page of System Settings, and it updates as you flip switches. You can open it later from the gear in the menu-bar list. **Accessibility** is the only permission umark requires; grant the others when you want those features.
 
@@ -134,7 +127,7 @@ Each Mac appends only to its own history file, so syncing never conflicts. The l
 
 - umark reads only what ⌃H needs from the front app, using Accessibility or Apple Events.
 - For Notes links, it opens Notes' database read-only and reads two values: the selected note's id and its owner.
-- It goes online only for files in Dropbox, OneDrive or Google Drive, to look the file up and, for Dropbox, create a private share link. That goes through rclone and the provider's API, using your rclone login.
+- It checks GitHub Releases for app updates. For files in Dropbox, OneDrive or Google Drive, it looks the file up and, for Dropbox, creates a private share link. That goes through rclone and the provider's API, using your rclone login.
 - To get a highlighted Roam block, it sends ⌘C to Roam, reads the block id from the clipboard, and then puts your clipboard back.
 - In the ChatGPT desktop app, umark can read the conversation URL from the chat title menu. For Codex, it can invoke the app’s **Copy deeplink** command. Both use the existing Accessibility permission.
 - Nothing else leaves your Mac. There's no analytics.
@@ -158,7 +151,7 @@ $U version
 ## Limitations
 
 - The hotkey is fixed at ⌃H. In terminals and Emacs, ⌃H means backspace, and umark takes it from them. Hookmark also uses ⌃H by default, so change Hookmark's shortcut if you use both.
-- Without an Apple Development certificate, umark is signed ad hoc, and macOS may ask for permissions again after you update. Release builds are always signed ad hoc.
+- Release builds use a development certificate. On first open, macOS may require approval in Privacy & Security. Source builds signed ad hoc may need fresh permissions after each rebuild.
 - Gmail and Roam-in-browser features that need page JavaScript stay off until you enable *Allow JavaScript from Apple Events* in your browser. Until then you get a search link (Gmail) or the page link (Roam).
 
 ## Contributing

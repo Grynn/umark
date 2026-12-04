@@ -65,6 +65,7 @@ final class SetupModel: ObservableObject {
 
 struct SettingsView: View {
     @ObservedObject var model: SetupModel
+    @ObservedObject var updater: Updater
 
     var body: some View {
         ScrollView { content }
@@ -74,6 +75,11 @@ struct SettingsView: View {
     var content: some View {
             VStack(alignment: .leading, spacing: 18) {
                 header
+                if let install = updater.installNow {
+                    Button("Restart to Update", action: install)
+                } else {
+                    Button("Check for Updates…", action: updater.check).disabled(!updater.canCheck)
+                }
                 if let r = model.report {
                     section("Required", r.checks.filter(\.required))
                     section("Automation", r.checks.filter { $0.id.hasPrefix("automation:") },
@@ -91,7 +97,7 @@ struct SettingsView: View {
         HStack(spacing: 12) {
             Image(nsImage: NSApp.applicationIconImage).resizable().frame(width: 44, height: 44)
             VStack(alignment: .leading, spacing: 2) {
-                Text("umark \(Setup.version)").font(.title2.bold())
+                Text("umark \(Setup.version) (\(Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "dev"))").font(.title2.bold())
                 Text("Universal bookmarks").font(.caption).foregroundStyle(.secondary)
                 if let r = model.report {
                     Text(r.ready ? "Ready: press ⌃H in any app to copy a link." : "Grant the required items below to start linking.")

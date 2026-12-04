@@ -1,7 +1,5 @@
-# Tests and builds umark on a GitHub macOS runner.
-#   pushes to main, pull requests, manual runs: test, build, attach umark.zip (universal) to the run
-#   tags v*: the same, then publish umark.zip as the GitHub Release for that tag
-# CI has no Apple certificate, so the app is signed ad hoc: see INSTALL.md for opening it.
+# Test and attach a universal ad-hoc build to the workflow run.
+# scripts/release.sh publishes the locally signed release.
 name: build
 
 on:
@@ -21,7 +19,9 @@ jobs:
       - uses: actions/checkout@v4
 
       - name: Test
-        run: swift test
+        run: |
+          swift test
+          python3 -B -m unittest discover -s scripts -p test_release.py
 
       - name: Build
         run: ./scripts/build.sh --zip
@@ -32,20 +32,3 @@ jobs:
         with:
           name: umark
           path: build/umark.zip
-
-  release:
-    needs: build
-    if: github.ref_type == 'tag'
-    runs-on: ubuntu-latest
-    permissions:
-      contents: write
-    steps:
-      - uses: actions/download-artifact@v4
-        with:
-          name: umark
-      - name: Publish release
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          gh release create "$GITHUB_REF_NAME" umark.zip --repo "$GITHUB_REPOSITORY" --title "umark $GITHUB_REF_NAME" --generate-notes \
-            || gh release upload "$GITHUB_REF_NAME" umark.zip --repo "$GITHUB_REPOSITORY" --clobber

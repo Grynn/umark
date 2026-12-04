@@ -10,6 +10,14 @@
 	<key>CFBundleShortVersionString</key><string>0.2.0</string>
 	<key>CFBundleVersion</key><string>2</string>
 	<key>LSMinimumSystemVersion</key><string>15.0</string>
+	<key>SUFeedURL</key><string>https://github.com/Grynn/umark/releases/latest/download/appcast.xml</string>
+	<key>SUPublicEDKey</key><string>/wJD30U/UMvcjHqVd5p3Ow1DbtnT3KHzPoUKDnLBMgI=</string>
+	<key>SUEnableAutomaticChecks</key><true/>
+	<key>SUAutomaticallyUpdate</key><true/>
+	<key>SUScheduledCheckInterval</key><integer>21600</integer>
+	<key>SUEnableInstallerLauncherService</key><true/>
+	<key>SURequireSignedFeed</key><true/>
+	<key>SUVerifyUpdateBeforeExtraction</key><true/>
 	<key>LSUIElement</key><true/>
 	<key>NSHumanReadableCopyright</key><string>umark: universal bookmarks. MIT License.</string>
 	<key>NSHighResolutionCapable</key><true/>
