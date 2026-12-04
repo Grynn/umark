@@ -10,11 +10,11 @@ swift test                          # unit tests; no permissions, apps or networ
                                     # use: DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer swift test
 ./scripts/build.sh --no-install     # build build/umark.app
 ./scripts/build.sh                  # build, install to ~/Applications, restart umark
-./scripts/build.sh --zip            # universal build + build/umark.zip (what releases ship)
+./scripts/build.sh --zip            # universal build + build/umark.zip (ad-hoc CI artifact)
 ~/Applications/umark.app/Contents/MacOS/umark doctor   # the running app's permissions
 ```
 
-- **Toolchain:** Swift 6 tools in Swift 5 language mode, macOS 15+. There are no third-party dependencies.
+- **Toolchain:** Swift 6 tools in Swift 5 language mode, macOS 15+. SwiftPM also resolves Sparkle 2.
 - **Xcode:** you need a full Xcode, because SwiftUI's macros aren't in the Command Line Tools. `build.sh` finds Xcode on its own; for a bare `swift build` or `swift test`, set `DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer` if `xcode-select -p` points to the Command Line Tools.
 
 ## Layout
@@ -23,6 +23,7 @@ swift test                          # unit tests; no permissions, apps or networ
 |---|---|
 | `Sources/umark/main.swift` | CLI commands (`doctor`, `settings`, `capture`, `link`, `roam`, `version`); with no arguments, starts the app |
 | `App.swift` | `AppDelegate`: menu-bar item, popover, Settings window, the ⌃H handler (`capture()`), `umark://` URLs, `doctor`/`settings` requests from the CLI |
+| `Updater.swift` | Sparkle controller, manual checks and the install-on-quit callback used by Settings |
 | `HotKey.swift` | Carbon global hotkey; needs no permission |
 | `Capture.swift` | `Capture.front(app)` picks a capturer by bundle id and returns `Captured` (`.web`, `.roam` or `.file`). Also Finder, Office, Safari, the generic `AXDocument` capturer, and `TextFragment` |
 | `Chromium.swift` | Chromium browsers and their web apps: the page from Accessibility, JavaScript sent as raw Apple Events to the browser's pid |
@@ -90,14 +91,27 @@ The user is usually working while you run things.
 
 ## Release
 
-1. Bump `CFBundleShortVersionString` (and `CFBundleVersion`) in `Resources/Info.plist`, then commit.
-2. Tag and push:
+Build releases on the signing Mac. Set `UMARK_SIGN_IDENTITY` to the certificate name or SHA-1 to override the first valid Apple Development identity. Keep using the same identity for Accessibility. Sparkle uses a separate EdDSA key in the login Keychain under the bundle identifier. The public half is in `Resources/Info.plist`.
 
 ```bash
-git push origin main && git tag vX.Y.Z && git push origin vX.Y.Z
+scripts/release.sh --dry-run 0.3.0
 ```
 
-The `build` workflow then runs the tests, builds a universal app, signs it ad hoc, and publishes `umark.zip` as the GitHub Release for that tag.
+The rehearsal runs the tests, builds the signed universal app, verifies the archived bundle and both Sparkle signatures, and writes the versioned zip, appcast and cask under `build/dry-run/v0.3.0/`. Only the built app receives the new version and build. For a later rehearsal, set `UMARK_PREVIOUS_APPCAST` to a local copy of the last published feed.
+
+After review, use a clean `main` checkout with the release changes merged, the repository public, and GitHub CLI authenticated:
+
+```bash
+scripts/release.sh prepare 0.3.0
+scripts/release.sh tag 0.3.0
+scripts/release.sh push 0.3.0
+scripts/release.sh publish 0.3.0
+scripts/release.sh tap 0.3.0
+```
+
+`prepare` reads the published feed, increments the source build by one and requires that it exceed every published build. It keeps earlier entries and their version-specific URLs. Inspect the candidate under `build/release/v0.3.0/`. `tag` commits the plist bump and tags it. `push` pushes the commit and tag together. `publish` creates the GitHub release with the zip and signed appcast. `tap` downloads both public assets, checks HTTP 200, signatures and digests, and writes `Casks/umark.rb` in the local tap (`TAP_DIR` overrides its location). Review and commit the tap separately. Use `verify` to repeat just the public checks.
+
+`scripts/release.sh X.Y.Z` runs those five steps in order. After a partial release, resume with the remaining subcommands. CI runs tests and attaches an ad-hoc universal zip to the workflow run.
 
 ## Platform notes
 
