@@ -1,0 +1,16 @@
+cask "umark" do
+  version "VERSION"
+  sha256 "SHA256"
+
+  url "https://github.com/Grynn/umark/releases/download/v#{version}/umark-#{version}.zip"
+  name "umark"
+  desc "Copy a link to the current item in any Mac app"
+  homepage "https://github.com/Grynn/umark"
+
+  auto_updates true
+  depends_on macos: :sequoia
+
+  # Keep the location stable across upgrades for macOS permissions.
+  app "umark.app", target: "~/Applications/umark.app"
+  binary "umark.app/Contents/MacOS/umark"
+end
