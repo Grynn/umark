@@ -4,7 +4,7 @@ cask "umark" do
 
   url "https://github.com/Grynn/umark/releases/download/v#{version}/umark-#{version}.zip"
   name "umark"
-  desc "Copy a link to the current item in any Mac app"
+  desc "Copy a link to the current item in any app"
   homepage "https://github.com/Grynn/umark"
 
   auto_updates true
@@ -20,7 +20,9 @@ cask "umark" do
   # this, Gatekeeper blocks the first open of the quarantined download.
   # Sparkle's later updates arrive without the flag.
   postflight_steps do
-    run "/usr/bin/xattr", args: ["-dr", "com.apple.quarantine", "#{Dir.home}/Applications/umark.app"]
+    # Homebrew sandboxes these steps; outside {{appdir}} the path has to be declared writable.
+    run "/usr/bin/xattr", args:           ["-dr", "com.apple.quarantine", "#{Dir.home}/Applications/umark.app"],
+                          writable_paths: ["#{Dir.home}/Applications/umark.app"]
   end
 
   # The bookmark history lives in your synced folder and ~/.config/umark; zap leaves both.
