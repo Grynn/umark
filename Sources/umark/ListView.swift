@@ -53,6 +53,8 @@ private enum Metrics {
     static let inset: CGFloat = 12
     static let icon: CGFloat = 20
     static let gap: CGFloat = 10
+    /// Rows draw their highlight this far outside the text and icon edges.
+    static let rowPad: CGFloat = 6
 }
 
 struct LinksView: View {
@@ -70,6 +72,9 @@ struct LinksView: View {
                     .font(.title3)
                     .focused($searchFocused)
                     .onSubmit { openSelectedOrFirst() }
+                    .onKeyPress(.downArrow) { move(1); return .handled }
+                    .onKeyPress(.upArrow) { move(-1); return .handled }
+                    .onChange(of: model.query) { model.selection = nil }
             }
             .padding(.horizontal, Metrics.inset)
             .padding(.vertical, 10)
@@ -93,22 +98,33 @@ struct LinksView: View {
                     .foregroundStyle(.secondary)
                 Spacer()
             } else {
-                // The plain list's own insets differ from the search field's, so
-                // set them: icons line up under the magnifying glass.
-                List(model.filtered, selection: $model.selection) { l in
-                    LinkRow(link: l, selected: model.selection == l.id)
-                        .tag(l.id)
-                        .contentShape(Rectangle())
-                        .onTapGesture(count: 2) { model.onOpen(l) }
-                        .contextMenu { menu(for: l) }
-                        .listRowInsets(EdgeInsets(top: 5, leading: Metrics.inset - 6, bottom: 5, trailing: Metrics.inset - 6))
-                        .listRowSeparator(.hidden)
+                // A plain scroll view, not a List: List adds its own gutters, so
+                // rows never shared the search field's and footer's edges, and it
+                // took arrow keys only when it had focus. Here the search field
+                // keeps focus and ↑/↓/Return drive the selection.
+                ScrollViewReader { proxy in
+                    ScrollView {
+                        LazyVStack(spacing: 0) {
+                            ForEach(model.filtered) { l in
+                                LinkRow(link: l, selected: model.selection == l.id)
+                                    .padding(.horizontal, Metrics.inset - Metrics.rowPad)
+                                    .id(l.id)
+                                    .contentShape(Rectangle())
+                                    .onTapGesture(count: 2) { model.onOpen(l) }
+                                    .simultaneousGesture(TapGesture().onEnded { model.selection = l.id })
+                                    .contextMenu { menu(for: l) }
+                            }
+                        }
+                        .padding(.vertical, 4)
+                    }
+                    // With a mouse attached macOS shows legacy scroll bars, which
+                    // take a permanent lane and pull every row's right edge in.
+                    .scrollIndicators(.never)
+                    .onChange(of: model.selection) { _, id in
+                        if let id { proxy.scrollTo(id) }
+                    }
                 }
-                .listStyle(.plain)
-                .scrollContentBackground(.hidden)
-                .onKeyPress(.return) { openSelectedOrFirst(); return .handled }
             }
-
             Divider()
             // Launch at login lives in Settings; the footer keeps to actions.
             HStack(spacing: 14) {
@@ -130,6 +146,13 @@ struct LinksView: View {
         }
         .frame(width: 440, height: 520)
         .onAppear { searchFocused = true }
+    }
+
+    private func move(_ step: Int) {
+        let rows = model.filtered
+        guard !rows.isEmpty else { return }
+        let i = rows.firstIndex { $0.id == model.selection }.map { $0 + step } ?? (step > 0 ? 0 : rows.count - 1)
+        model.selection = rows[min(max(i, 0), rows.count - 1)].id
     }
 
     private func openSelectedOrFirst() {
@@ -166,57 +189,66 @@ struct LinkRow: View {
                 .resizable()
                 .frame(width: Metrics.icon, height: Metrics.icon)
             VStack(alignment: .leading, spacing: 2) {
-                // Time sits on the title's baseline, right-aligned, so the
-                // column reads straight down the list.
+                // The time sits on the title's baseline at the right edge, the
+                // same edge as the search field and Quit. On hover or selection
+                // the copy button takes its place, so no column sits empty.
                 HStack(alignment: .firstTextBaseline, spacing: 8) {
                     Text(link.title.isEmpty ? link.url : link.title)
                         .lineLimit(1)
                         .truncationMode(.tail)
                         .layoutPriority(1)
                     Spacer(minLength: 0)
-                    Text(link.created, format: .relative(presentation: .numeric, unitsStyle: .narrow))
-                        .font(.caption)
-                        .monospacedDigit()
-                        .foregroundStyle(.secondary)
-                        .fixedSize()
+                    ZStack(alignment: .trailing) {
+                        Text(link.created, format: .relative(presentation: .numeric, unitsStyle: .narrow))
+                            .font(.caption)
+                            .monospacedDigit()
+                            .foregroundStyle(secondary)
+                            .opacity(showCopy ? 0 : 1)
+                        Button { Clipboard.copy(link) } label: { Image(systemName: "doc.on.doc") }
+                            .buttonStyle(.borderless)
+                            .help("Copy link")
+                            .accessibilityLabel("Copy link")
+                            .opacity(showCopy ? 1 : 0)
+                            .allowsHitTesting(showCopy)
+                    }
+                    .fixedSize()
                 }
                 HStack(spacing: 4) {
                     if link.kind == .cloud { Image(systemName: "icloud") }
                     if link.note != nil { Image(systemName: "exclamationmark.triangle").help(link.note ?? "") }
-                    Text(subtitle)
+                    Text(Self.source(link))
                         .lineLimit(1)
                         .truncationMode(link.path != nil || link.cloud != nil ? .middle : .tail)
                 }
                 .font(.caption)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(secondary)
             }
-            // A fixed column, shown on hover or selection: a copy icon on every
-            // row was noise, and reserving the space keeps the times aligned.
-            Button { Clipboard.copy(link) } label: { Image(systemName: "doc.on.doc") }
-                .buttonStyle(.borderless)
-                .help("Copy link")
-                .accessibilityLabel("Copy link")
-                .frame(width: 20)
-                .opacity(hovering || selected ? 1 : 0)
         }
-        .padding(.vertical, 2)
+        .padding(.vertical, 6)
+        .padding(.horizontal, Metrics.rowPad)
+        .foregroundStyle(selected ? Color.white : Color.primary)
+        .background(
+            RoundedRectangle(cornerRadius: 6, style: .continuous)
+                .fill(selected ? AnyShapeStyle(Color.accentColor) : hovering ? AnyShapeStyle(.quaternary) : AnyShapeStyle(.clear))
+        )
         .onHover { hovering = $0 }
     }
 
-    private var subtitle: String {
+    private var showCopy: Bool { hovering || selected }
+    private var secondary: AnyShapeStyle { selected ? AnyShapeStyle(Color.white.opacity(0.8)) : AnyShapeStyle(.secondary) }
+
+    /// Where the item lives, not its full address: the host for web pages,
+    /// the path for files, the app for app links. Full URLs were mostly ids
+    /// and query strings that didn't help pick a row; search still matches them.
+    static func source(_ link: Link) -> String {
         if let p = link.cloud { return "\(p.provider): \(p.path)" }
         if let p = link.path { return (p as NSString).abbreviatingWithTildeInPath }
-        return Self.display(link.url)
-    }
-
-    /// "https://www.example.com/a/b?q" -> "example.com/a/b?q": the scheme and
-    /// "www." are the same on almost every row and push the useful part out.
-    static func display(_ url: String) -> String {
-        guard let r = url.range(of: "://"), ["http", "https"].contains(url[..<r.lowerBound].lowercased()) else { return url }
-        var rest = String(url[r.upperBound...])
-        if rest.lowercased().hasPrefix("www.") { rest.removeFirst(4) }
-        if rest.hasSuffix("/"), rest.filter({ $0 == "/" }).count == 1 { rest.removeLast() }
-        return rest
+        if let u = URL(string: link.url), let scheme = u.scheme?.lowercased(), ["http", "https"].contains(scheme),
+           var host = u.host?.lowercased() {
+            if host.hasPrefix("www.") { host.removeFirst(4) }
+            return host
+        }
+        return link.appName.isEmpty ? link.url : link.appName
     }
 
     private var icon: NSImage {
