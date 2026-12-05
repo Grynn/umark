@@ -12,6 +12,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private lazy var model = LinksModel(store: store)
     @MainActor private lazy var updater = Updater()
     private let setup = SetupModel()
+    private lazy var history = HistoryModel(store: store)
     private var settingsWindow: NSWindow?
 
     func applicationDidFinishLaunching(_ note: Notification) {
@@ -33,8 +34,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
 
         setup.hotKeyStatus = hotKey?.status ?? -1
-        setup.onChange = { [weak self] r in self?.model.setupIncomplete = !r.ready }
+        setup.onChange = { [weak self] r in
+            self?.model.setupIncomplete = !r.ready
+            self?.history.refresh()
+        }
         setup.recheck(rclone: true)
+        history.onMoved = { [weak self] msg in self?.toast.show(msg, seconds: 3) }
+        followMove()
         // `umark doctor` and `umark settings` (from a terminal or an agent) reach the running app this way.
         // A menu-bar app is rarely active, and inactive apps get distributed notifications late
         // unless they ask for immediate delivery.
@@ -48,6 +54,39 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if !AXIsProcessTrusted() { showSettings(activate: false) }
     }
 
+    /// If another Mac moved the history (a MOVED.json in this Mac's folder),
+    /// follow it: the same copy-and-check as the Settings button, without
+    /// leaving a marker of its own. Costs one file read when there's nothing
+    /// to do. Also fetches history files iCloud has evicted, so the list is
+    /// complete by the time it's opened.
+    private func followMove() {
+        let store = self.store
+        Migration.queue.async { [weak self] in
+            if let m = Migration.pending(in: store.dir, roots: StoreRoots.current()) {
+                do {
+                    try Migration.run(m, ownFile: store.fileName, marker: false) { finalSync in
+                        try store.relocate(to: m.to) {
+                            try finalSync()
+                            try Config.save(store: m.to)
+                        }
+                    }
+                    NSLog("umark: followed another Mac's move to \(m.to.path)")
+                    DispatchQueue.main.async {
+                        self?.history.refresh()
+                        self?.toast.show("History moved to \(m.provider.name), as another Mac did", seconds: 4)
+                    }
+                } catch {
+                    NSLog("umark: couldn't follow the move to \(m.to.path): \(error)")
+                    DispatchQueue.main.async {
+                        self?.history.error = "Another Mac moved the history to \(m.provider.name), but this Mac couldn’t follow: \(error)"
+                    }
+                }
+            }
+            // Not on Migration.queue: a Move button press shouldn't wait for this.
+            DispatchQueue.global(qos: .utility).async { _ = Store.download(store.dir, timeout: 30) }
+        }
+    }
+
     @objc private func doctorRequested(_ n: Notification) { setup.recheck(rclone: true, request: n.object as? String) }
 
     @MainActor @objc func showSettingsInFront() { showSettings(activate: true) }
@@ -56,7 +95,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     @MainActor func showSettings(activate: Bool) {
         if settingsWindow == nil {
-            let w = NSWindow(contentViewController: NSHostingController(rootView: SettingsView(model: setup, updater: updater)))
+            let w = NSWindow(contentViewController: NSHostingController(rootView: SettingsView(model: setup, updater: updater, history: history)))
             w.title = "umark Settings"
             w.styleMask = [.titled, .closable, .miniaturizable]
             w.isReleasedWhenClosed = false

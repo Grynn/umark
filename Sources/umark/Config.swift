@@ -5,18 +5,20 @@ import Foundation
 ///   "store": "~/Library/CloudStorage/Dropbox/Apps/umark",
 ///   "remotes": { "dropbox": "dbx", "onedrive": "od", "gdrive": "gd" }
 /// }
-/// Anything missing is auto-detected.
+/// Anything missing is auto-detected. Moving the history in Settings writes
+/// "store" here.
 enum Config {
     private struct File: Decodable {
         var store: String?
         var remotes: [String: String]?
     }
 
+    static let fileURL = home.appendingPathComponent(".config/umark/config.json")
+
     private static let file: File = {
-        let url = home.appendingPathComponent(".config/umark/config.json")
-        guard let data = try? Data(contentsOf: url) else { return File() }
+        guard let data = try? Data(contentsOf: fileURL) else { return File() }
         do { return try JSONDecoder().decode(File.self, from: data) } catch {
-            fatalError("umark: bad \(url.path): \(error)")
+            fatalError("umark: bad \(fileURL.path): \(error)")
         }
     }()
 
@@ -28,18 +30,48 @@ enum Config {
         URL(fileURLWithPath: (p as NSString).expandingTildeInPath)
     }
 
-    /// Store in Dropbox when it exists (it's on every Mac), else iCloud Drive.
-    static let storeDir: URL = {
-        if let s = file.store { return expand(s) }
-        if let dbx = CloudRoots.all.first(where: { $0.provider == "dropbox" }) {
-            return dbx.url.appendingPathComponent("Apps/umark")
+    private static let lock = NSLock()
+    private static var current: URL?
+
+    /// Where the history lives: "store" from config.json, else the default
+    /// for this Mac (`StoreRoots.defaultStore`). Changes when the history
+    /// moves, which also writes "store", so the choice sticks.
+    static var storeDir: URL {
+        lock.withLock {
+            if let c = current { return c }
+            guard let u = file.store.map(expand) ?? StoreRoots.current().defaultStore() else {
+                fatalError("umark: no Dropbox or iCloud Drive folder found; set \"store\" in ~/.config/umark/config.json")
+            }
+            current = u
+            return u
         }
-        let icloud = home.appendingPathComponent("Library/Mobile Documents/com~apple~CloudDocs")
-        if FileManager.default.fileExists(atPath: icloud.path) {
-            return icloud.appendingPathComponent("umark")
+    }
+
+    /// Points config.json at `dir` and makes it the current store.
+    static func save(store dir: URL) throws {
+        try writeStore(dir, file: fileURL)
+        lock.withLock { current = dir }
+    }
+
+    /// Sets "store" in a config file, keeping every other key as it was. The
+    /// value stays a plain path, which is all older versions understand.
+    static func writeStore(_ dir: URL, file: URL) throws {
+        // Dotfile setups often symlink config files; write through the link.
+        let target = file.resolvingSymlinksInPath()
+        var obj: [String: Any] = [:]
+        if FileManager.default.fileExists(atPath: target.path) {
+            // A file we can't parse is the user's to fix, not ours to replace.
+            guard let o = try JSONSerialization.jsonObject(with: Data(contentsOf: target)) as? [String: Any] else {
+                throw CocoaError(.fileReadCorruptFile, userInfo: [NSFilePathErrorKey: target.path])
+            }
+            obj = o
         }
-        fatalError("umark: no Dropbox or iCloud Drive folder found; set \"store\" in ~/.config/umark/config.json")
-    }()
+        obj["store"] = (dir.path as NSString).abbreviatingWithTildeInPath
+        try FileManager.default.createDirectory(at: target.deletingLastPathComponent(), withIntermediateDirectories: true)
+        var data = try JSONSerialization.data(withJSONObject: obj, options: [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes])
+        data.append(0x0A)
+        try data.write(to: target, options: .atomic)
+    }
 
     static var remoteOverrides: [String: String] { file.remotes ?? [:] }
 }

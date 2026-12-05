@@ -63,9 +63,74 @@ final class SetupModel: ObservableObject {
     }
 }
 
+/// Where the history lives, and moving it between iCloud Drive and Dropbox.
+final class HistoryModel: ObservableObject {
+    @Published private(set) var dir: URL
+    @Published private(set) var provider: StoreProvider?
+    @Published private(set) var target: StoreProvider = .icloud
+    @Published private(set) var targetDir: URL?
+    @Published private(set) var moving = false
+    @Published private(set) var incomplete: [String] = []
+    @Published var result: String?
+    @Published var error: String?
+    let store: Store
+    private let roots: () -> StoreRoots
+    var onMoved: (String) -> Void = { _ in }
+
+    init(store: Store, roots: @escaping () -> StoreRoots = StoreRoots.current) {
+        self.store = store
+        self.roots = roots
+        dir = store.dir
+        refresh()
+    }
+
+    /// Cheap (a few stats), so the Settings window's 2 s recheck can call it.
+    func refresh() {
+        let roots = self.roots()
+        dir = store.dir
+        provider = roots.provider(of: dir)
+        target = provider?.other ?? .icloud
+        targetDir = roots.dir(target)
+        incomplete = store.incomplete
+    }
+
+    func move() {
+        guard let to = targetDir, !moving else { return }
+        moving = true
+        error = nil
+        result = nil
+        let store = self.store, target = self.target
+        let m = Migration.Move(from: store.dir, to: to, provider: target, path: target.folder)
+        Migration.queue.async { [weak self] in
+            let r = Result {
+                try Migration.run(m, ownFile: store.fileName, marker: true) { finalSync in
+                    try store.relocate(to: to) {
+                        try finalSync()
+                        try Config.save(store: to)
+                    }
+                }
+            }
+            DispatchQueue.main.async {
+                guard let self else { return }
+                self.moving = false
+                switch r {
+                case .success(let o):
+                    let msg = "Moved \(o.links) links to \(target.name)."
+                    self.result = [msg, o.warning].compactMap { $0 }.joined(separator: " ")
+                    self.onMoved(msg)
+                case .failure(let e):
+                    self.error = "\(e)"
+                }
+                self.refresh()
+            }
+        }
+    }
+}
+
 struct SettingsView: View {
     @ObservedObject var model: SetupModel
     @ObservedObject var updater: Updater
+    @ObservedObject var history: HistoryModel
 
     var body: some View {
         ScrollView { content }
@@ -85,6 +150,7 @@ struct SettingsView: View {
                     section("Automation", r.checks.filter { $0.id.hasPrefix("automation:") },
                             note: "macOS asks once per app, the first time umark links from it. Answered “Don’t Allow”? Turn the app on under Automation › umark.")
                     section("Optional", r.checks.filter { !$0.required && !$0.id.hasPrefix("automation:") })
+                    HistorySection(history: history)
                     general(r)
                 } else {
                     ProgressView().frame(maxWidth: .infinity)
@@ -201,14 +267,52 @@ struct SettingsView: View {
                     Button("Open Login Items") { SMAppService.openSystemSettingsLoginItems() }
                 }
             }
-            HStack {
-                Text("Links are saved in").foregroundStyle(.secondary)
-                Text((r.store as NSString).abbreviatingWithTildeInPath).textSelection(.enabled).lineLimit(1).truncationMode(.middle)
-                Button("Show") { NSWorkspace.shared.open(URL(fileURLWithPath: r.store)) }
-            }
-            .font(.caption)
             Text("Check from a terminal or agent: \(Doctor.appPath)/Contents/MacOS/umark doctor")
                 .font(.caption).foregroundStyle(.secondary).textSelection(.enabled)
+        }
+    }
+}
+
+/// Settings › History: where the history is, and the move button.
+struct HistorySection: View {
+    @ObservedObject var history: HistoryModel
+
+    var body: some View {
+        let h = history
+        let path = "\"" + (h.dir.path as NSString).abbreviatingWithTildeInPath + "\""
+        return VStack(alignment: .leading, spacing: 8) {
+            Text("History").font(.headline)
+            HStack(alignment: .top, spacing: 10) {
+                Image(systemName: h.provider == .icloud ? "icloud" : h.provider == .dropbox ? "shippingbox" : "folder")
+                    .foregroundStyle(.secondary).frame(width: 18)
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(h.provider?.name ?? "Custom folder").fontWeight(.medium)
+                    Text(path).font(.caption).foregroundStyle(.secondary).textSelection(.enabled)
+                        .lineLimit(2).truncationMode(.middle)
+                }
+                Spacer(minLength: 8)
+                Button("Show") { NSWorkspace.shared.open(h.dir) }
+            }
+            .padding(10)
+            .background(RoundedRectangle(cornerRadius: 8).fill(Color(nsColor: .controlBackgroundColor)))
+            if !h.incomplete.isEmpty {
+                Text("\(h.incomplete.count) history file(s) are still downloading, so the list may be missing links until they arrive.")
+                    .font(.caption).foregroundStyle(.orange).fixedSize(horizontal: false, vertical: true)
+            }
+            HStack(spacing: 8) {
+                Button("Move History to \(h.target.name)") { h.move() }
+                    .disabled(h.targetDir == nil || h.moving)
+                if h.moving { ProgressView().controlSize(.small) }
+            }
+            Text(h.targetDir == nil
+                 ? "\(h.target.name) isn’t set up on this Mac."
+                 : "Copies every Mac’s history to \(h.target.name), checks the copy, then switches. The old files stay where they are for older umark versions; other Macs follow the next time umark starts. To undo, move it back.")
+                .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            if let e = h.error {
+                Text(e).font(.caption).foregroundStyle(.red).textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
+            } else if let r = h.result {
+                Text(r).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            }
         }
     }
 }

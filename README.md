@@ -6,7 +6,7 @@ The *u* in umark stands for **universal**:
 
 - **any app:** one hotkey bookmarks a file, a page, an email, a block or a note;
 - **any device:** wherever possible the bookmark is a standard link that opens on your other Macs, iPhone or iPad, with or without umark;
-- **every Mac:** your bookmarks sync between your Macs through your own Dropbox or iCloud Drive.
+- **every Mac:** your bookmarks sync between your Macs through your own iCloud Drive or Dropbox.
 
 umark is a free, open-source menu-bar app in the spirit of [Hookmark](https://hookproductivity.com).
 
@@ -51,7 +51,7 @@ Hookmark pioneered "copy a link to whatever you're looking at" on the Mac, and i
 
   These open on any of your devices, with or without umark.
 - **Readable fallback links.** Some things have no real link, such as files in iCloud Drive or on your disk. Only then does umark make its own `umark://file?root=dropbox&path=/Projects/plan.pdf` link. The path is relative to the synced folder, so the link opens on every Mac where umark is installed and that folder syncs.
-- **Your data stays yours.** Your bookmarks are plain [JSON Lines](https://jsonlines.org) in your own Dropbox or iCloud Drive, one file per Mac. There's no account, no server and no telemetry.
+- **Your data stays yours.** Your bookmarks are plain [JSON Lines](https://jsonlines.org) in your own iCloud Drive or Dropbox, one file per Mac. There's no account, no server and no telemetry.
 - **Small and native.** One Swift binary in the menu bar.
 
 **umark is not affiliated with Hookmark or CogSci Apps.** It doesn't use Hookmark, Hookmark's `hook://` links, its database or any of its file formats, and it doesn't need Hookmark installed. If you use both, the optional scripts in [`extras/hookmark/`](extras/hookmark/) let Hookmark link Roam blocks through umark.
@@ -111,17 +111,21 @@ Dropbox and OneDrive links are made through [rclone](https://rclone.org), which 
 | What | Where |
 |---|---|
 | The app | `~/Applications/umark.app` |
-| Bookmarks | `Dropbox/Apps/umark/links-<Mac name>.jsonl`, or `iCloud Drive/umark/` if you don't have Dropbox. With neither, set `store` in the optional settings, or umark won't start |
+| Bookmarks | `iCloud Drive/umark/links-<Mac name>.jsonl`. If your history is already in `Dropbox/Apps/umark/` (where earlier versions kept it), or you have no iCloud Drive, it stays in Dropbox. With neither, set `store` in the optional settings, or umark won't start |
 | Last permission check (for `umark doctor`) | `~/Library/Application Support/umark/status.json` |
 | Optional settings | `~/.config/umark/config.json` |
 
-Each Mac appends only to its own history file, so syncing never conflicts. The list merges all the files. Optional settings look like this:
+Each Mac appends only to its own history file, so syncing never conflicts. The list merges all the files.
+
+To move the history between iCloud Drive and Dropbox, open Settings › History and click **Move History to iCloud Drive** (or **to Dropbox**). umark copies every Mac's file, merging with any copy already there, reads the copy back to check it, then switches and records the new folder in `config.json`. The old files stay where they were, since older umark versions on your other Macs still use them, along with a `MOVED.json` that tells your other Macs to follow the next time umark starts. To undo, move it back. If iCloud has offloaded a history file, umark downloads it first; Settings says when files are still downloading.
+
+Optional settings look like this:
 
 ```json
 { "store": "~/somewhere/synced", "remotes": { "dropbox": "dbx", "onedrive": "od", "gdrive": "gd" } }
 ```
 
-`store` moves the history. `remotes` picks which rclone remote to use when you have more than one of a type.
+`store` sets where the history is (Settings writes it when you move the history; editing it by hand doesn't copy anything). `remotes` picks which rclone remote to use when you have more than one of a type.
 
 ## Privacy
 

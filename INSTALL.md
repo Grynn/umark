@@ -184,7 +184,7 @@ rm -rf ~/Applications/umark.app "$HOME/Library/Application Support/umark"
 tccutil reset All com.grynn.umark      # forget umark's permissions
 ```
 
-The link history is left alone, because it's the user's data. It's in `Dropbox/Apps/umark/` or `iCloud Drive/umark/`. If umark was set to launch at login, **[USER]** removes it in System Settings › General › Login Items.
+The link history is left alone, because it's the user's data. It's in `iCloud Drive/umark/` or `Dropbox/Apps/umark/` (the `store` path in `~/.config/umark/config.json` if set; `doctor`'s `links:` line shows it). After a move, the old folder still holds the earlier files and a `MOVED.json`. If umark was set to launch at login, **[USER]** removes it in System Settings › General › Login Items.
 
 ## Troubleshooting
 
@@ -197,6 +197,7 @@ The link history is left alone, because it's the user's data. It's in `Dropbox/A
 | Gmail links are `#search/…`, not exact | the browser's JavaScript setting, and that browser's Automation row in `doctor` | **[USER]** enables *Allow JavaScript from Apple Events* and clicks Ask next to the browser in umark Settings |
 | Dropbox or OneDrive files get `umark://` links | the `note:` from `~/Applications/umark.app/Contents/MacOS/umark link <file>` | install or reconnect rclone (step 5) |
 | `doctor` exits 2, "umark isn't running" | `pgrep -x umark` | Tell the user (rule 6), then `open -g ~/Applications/umark.app`. If it quits again at once, run `~/Applications/umark.app/Contents/MacOS/umark link "$HOME"` (it doesn't start the app) and read the error. `no Dropbox or iCloud Drive folder found` → create `~/.config/umark/config.json` with `{ "store": "~/<a folder for the history>" }`. `bad …/config.json` → fix or delete that file. |
+| The list is empty or short after updating | `links:` in `doctor`; Settings › History | A history in `Dropbox/Apps/umark/` stays there; a new one goes to `iCloud Drive/umark/`. To move it, **[USER]** clicks Move History in Settings › History. Never copy or move the history files yourself. If Settings says files are still downloading, wait for iCloud. |
 | `doctor` exits 2, "umark didn't answer" | an older umark is still running | Tell the user (rule 6), then `pkill -x umark; sleep 1; open -g ~/Applications/umark.app` and rerun doctor |
 | Settings shows a permission as granted but the toast says it isn't | the app was rebuilt with a different signature | **[USER]** turns the permission off and on again in System Settings, or `tccutil reset All com.grynn.umark`, then grants it again |
 

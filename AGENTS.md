@@ -34,8 +34,9 @@ swift test                          # unit tests; no permissions, apps or networ
 | `Notes.swift` | Apple Notes: AppleScript gives the note id; `NoteStore.sqlite` (read-only) gives the uuid and owner for the `applenotes:` link |
 | `Linker.swift` | `Captured` → `Link`: cloud share links, `umark://` fallbacks, resolving `umark://` links |
 | `Cloud.swift` | Dropbox, OneDrive and Google Drive share links using rclone's OAuth tokens |
-| `Config.swift` | `~/.config/umark/config.json`, where the history lives, `CloudRoots` (synced folders and their provider names) |
-| `Store.swift` | `Link`; the history log: append-only JSONL, one file per Mac, merged on read, deletes are tombstones |
+| `Config.swift` | `~/.config/umark/config.json` (read, and "store" written after a move), the current history folder, `CloudRoots` (synced folders and their provider names) |
+| `Store.swift` | `Link`; the history log: append-only JSONL, one file per Mac, merged on read, deletes are tombstones. Reads never block on iCloud-evicted files; they start the download and report them |
+| `Migration.swift` | where the history defaults to (`StoreRoots`: iCloud Drive `umark/`, unless a history is already in Dropbox `Apps/umark/`), moving it between the two (copy and merge every Mac's file, verify, switch, leave `MOVED.json`), and following another Mac's `MOVED.json` at launch |
 | `Setup.swift` | permission checks, the `status.json` report, `Doctor` |
 | `SettingsView.swift` | the Settings window (`SetupModel` rechecks every 2 s while it's open) |
 | `ListView.swift` | the popover list and the clipboard writer (plain URL + HTML `<a>`) |
@@ -55,6 +56,7 @@ What happens on ⌃H:
 
 - **Links:** a standard link beats a umark link. Use a real URL whenever one exists (web, Gmail, Roam, `applenotes:`, cloud share links). Fall back to `umark://file?root=<provider>&path=<relative>` or `umark://note?id=…` only when there's no real one. Keep old `umark://` links resolving.
 - **History format:** older versions on other Macs read the same JSONL. Add optional fields only, and never rename a `Link.Kind` value.
+- **History location:** never move or switch the history silently. A move copies, verifies, then switches; it never deletes the old files, because older versions on other Macs still read and write them. `config.json` keeps "store" as a plain path, which older versions understand.
 - **Threading:** all AppleScript, Accessibility and Apple Event work runs on `Script.queue`, never on the main thread. The UI runs on main.
 - **Targeting processes:** target the process (pid), not the bundle id. `tell application id "com.google.Chrome"` can reach a headless Chrome launched by a test harness.
 - **Accessibility first:** prefer Accessibility over AppleScript where both work. It needs one permission instead of one per app, and it reaches web apps.
@@ -73,6 +75,7 @@ The user is usually working while you run things.
   - `umark doctor`
 - **Permissions:** `capture`, `link` and `roam` run with the caller's permissions (your terminal's), not umark.app's. Only `doctor` reports umark's own.
 - **Checking UI without showing it:** host the SwiftUI view in an `NSHostingView` inside a borderless window that is never ordered front, then `cacheDisplay(in:to:)` it to a PNG. For `SettingsView`, render `.content`.
+- **History moves:** never run a move against the real history. Tests pass a `StoreRoots` of temporary folders and their own config path (`Config.writeStore(_:file:)`).
 - **Fixtures and secrets:** test fixtures must be synthetic. Never commit real note ids, Roam graph names, email ids or file paths. Never print `rclone config dump` or token files.
 
 ## Adding support for an app
