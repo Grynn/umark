@@ -42,7 +42,7 @@ final class RenderToast: XCTestCase {
         guard let out = ProcessInfo.processInfo.environment["UMARK_RENDER"] else { throw XCTSkip("set UMARK_RENDER") }
         let t = Toast()
         for (name, text, button) in [("toast-plain", "Copied: Example page", nil as String?),
-                                     ("toast-share", "Copied private Dropbox link: Zone DNS Files", "Share…")] {
+                                     ("toast-share", "Copied: Zone DNS Files", "Copy Share Link")] {
             for dark in [false, true] {
                 t.panel.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
                 t.layout(text, button: button) {}

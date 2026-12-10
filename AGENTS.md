@@ -32,8 +32,8 @@ swift test                          # unit tests; no permissions, apps or networ
 | `Telegram.swift` | Telegram Desktop: right-clicks the message under the pointer (else the last visible one), presses Copy Post/Message Link, converts the t.me link to `tg://`; clipboard and pointer restored |
 | `Claude.swift` | Claude desktop app: the conversation from the claude.ai `AXWebArea`'s URL, mapped to its best link |
 | `Notes.swift` | Apple Notes: AppleScript gives the note id; `NoteStore.sqlite` (read-only) gives the uuid and owner for the `applenotes:` link |
-| `Linker.swift` | `Captured` → `Link`: cloud share links, `umark://` fallbacks, resolving `umark://` links |
-| `Cloud.swift` | cloud links: Dropbox's owner-only `dropbox.com/home` page (built locally, no API) and its Share page; OneDrive and Google Drive via rclone's OAuth tokens |
+| `Linker.swift` | `Captured` → `Link`: cloud share links, `umark://` fallbacks, resolving `umark://` links (Dropbox items this Mac lacks resolve to dropbox.com) |
+| `Cloud.swift` | cloud links via rclone's OAuth tokens: OneDrive and Google Drive on ⌃H; Dropbox only on **Copy Share Link** (⌃H keeps the `umark://` link, whose fallback without Dropbox is the item's `dropbox.com/home` page) |
 | `Config.swift` | `~/.config/umark/config.json` (read, and "store" written after a move), the current history folder, `CloudRoots` (synced folders and their provider names) |
 | `Store.swift` | `Link`; the history log: append-only JSONL, one file per Mac, merged on read, deletes are tombstones. Reads never block on iCloud-evicted files; they start the download and report them |
 | `Migration.swift` | where the history defaults to (`StoreRoots`: iCloud Drive `umark/`, unless a history is already in Dropbox `Apps/umark/`), moving it between the two (copy and merge every Mac's file, verify, switch, leave `MOVED.json`), and following another Mac's `MOVED.json` at launch |
@@ -41,7 +41,7 @@ swift test                          # unit tests; no permissions, apps or networ
 | `SettingsView.swift` | the Settings window (`SetupModel` rechecks every 2 s while it's open) |
 | `ListView.swift` | the popover list and the clipboard writer (plain URL + HTML `<a>`) |
 | `AX.swift` | Accessibility helpers, `Script` (NSAppleScript on one serial queue), `CaptureError` |
-| `Toast.swift` | the HUD under the menu bar, optionally with one button (Dropbox's **Share…**) that works without taking focus |
+| `Toast.swift` | the HUD under the menu bar, optionally with one button (Dropbox's **Copy Share Link**) that works without taking focus |
 | `Tests/umarkTests/` | unit tests: pure logic with synthetic fixtures |
 | `extras/hookmark/` | optional AppleScripts for people who also use Hookmark; umark itself never uses Hookmark |
 
@@ -71,7 +71,7 @@ The user is usually working while you run things.
 - **Safe to run:**
   - `swift test`
   - `umark capture <bundle-id>` against apps that are *not* in front. It doesn't change the app, and Roam's ⌘C path runs only when Roam is in front. But for a file in Dropbox, OneDrive or Google Drive it may create a private share link (ask first, as for `link`), and the first AppleScript to an app can make macOS show an Automation prompt for your terminal.
-  - `umark link <file>`, which may create a private share link if rclone works, so ask first.
+  - `umark link <file>`, which may look up a OneDrive or Google Drive file through rclone, so ask first. It never creates a Dropbox shared link; only **Copy Share Link** in the app does.
   - `umark doctor`
 - **Permissions:** `capture`, `link` and `roam` run with the caller's permissions (your terminal's), not umark.app's. Only `doctor` reports umark's own.
 - **Checking UI without showing it:** host the SwiftUI view in an `NSHostingView` inside a borderless window that is never ordered front, then `cacheDisplay(in:to:)` it to a PNG. For `SettingsView`, render `.content`.

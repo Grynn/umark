@@ -175,8 +175,8 @@ final class TextFragmentTests: XCTestCase {
 }
 
 final class CloudTests: XCTestCase {
-    func testDropboxLinksAreOwnerOnlyHomePages() {
-        func link(_ path: String, dir: Bool) -> String { Cloud.dropbox(CloudRef(provider: "dropbox", path: path), isDirectory: dir) }
+    func testDropboxPages() {
+        func link(_ path: String, dir: Bool) -> String { Cloud.dropboxPage(CloudRef(provider: "dropbox", path: path), isDirectory: dir) }
         XCTAssertEqual(link("/Backup/Zone DNS Files", dir: true), "https://www.dropbox.com/home/Backup/Zone%20DNS%20Files")
         XCTAssertEqual(link("/Backup/Zone DNS Files/", dir: true), "https://www.dropbox.com/home/Backup/Zone%20DNS%20Files")
         XCTAssertEqual(link("/Projects/Q&A #2/plan v1.pdf", dir: false),
@@ -185,11 +185,26 @@ final class CloudTests: XCTestCase {
         XCTAssertEqual(link("/", dir: true), "https://www.dropbox.com/home")
     }
 
-    func testDropboxSharePageGuessesFolderWithoutLocalCopy() {
+    func testDropboxUmarkLinkFallsBackToDropboxComWithoutLocalCopy() {
+        let store = Store(dir: FileManager.default.temporaryDirectory.appendingPathComponent("umark-test-\(UUID().uuidString)"))
+        // A path no Mac has: resolve must reach the web fallback, not a file.
+        let url = URL(string: "umark://file?root=dropbox&path=/No%20Such%20Folder-\(UUID().uuidString)/plan.pdf&id=X")!
+        let r = Linker.resolve(url, store: store)
+        XCTAssertEqual(r?.host, "www.dropbox.com")
+        XCTAssertTrue(r?.absoluteString.hasSuffix("?preview=plan.pdf") ?? false)
+        // Other providers have no web fallback.
+        XCTAssertNil(Linker.resolve(URL(string: "umark://file?root=icloud&path=/No%20Such-\(UUID().uuidString)")!, store: store))
+    }
+
+    func testDropboxIsNotLinkedOnCapture() {
+        XCTAssertFalse(Cloud.providers.contains("dropbox"))
+    }
+
+    func testDropboxPageGuessesFolderWithoutLocalCopy() {
         let ref = CloudRef(provider: "dropbox", path: "/Docs/notes.md")
-        XCTAssertEqual(Cloud.dropboxSharePage(ref, localPath: nil)?.absoluteString,
+        XCTAssertEqual(Cloud.dropboxPage(ref, localPath: nil)?.absoluteString,
                        "https://www.dropbox.com/home/Docs?preview=notes.md")
-        XCTAssertEqual(Cloud.dropboxSharePage(CloudRef(provider: "dropbox", path: "/Docs/Taxes"), localPath: nil)?.absoluteString,
+        XCTAssertEqual(Cloud.dropboxPage(CloudRef(provider: "dropbox", path: "/Docs/Taxes"), localPath: nil)?.absoluteString,
                        "https://www.dropbox.com/home/Docs/Taxes")
     }
 

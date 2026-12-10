@@ -22,11 +22,10 @@ enum Linker {
             link.url = fileURL(link)
             if let ref = link.cloud {
                 if ref.provider == "dropbox" {
-                    // Owner-only dropbox.com page, made locally: never fails,
-                    // needs no rclone, and shares nothing. Sharing is offered
-                    // afterwards (toast button, popover menu).
-                    link.url = Cloud.dropbox(ref, isDirectory: Cloud.isDirectory(path))
-                    link.kind = .cloud
+                    // Keep the umark:// link: it opens the local copy on any
+                    // Mac with Dropbox and the dropbox.com page elsewhere
+                    // (`resolve`). A shared link is made only on request, so
+                    // the history's old shared links aren't reused either.
                 } else if let cached = store.existingShare(for: ref) {
                     link.url = cached; link.kind = .cloud
                 } else if Cloud.providers.contains(ref.provider) {
@@ -45,11 +44,10 @@ enum Linker {
         return link
     }
 
-    /// The dropbox.com page to share a Dropbox item from, for any link to a
-    /// file in Dropbox (whatever kind of link was copied for it).
-    static func dropboxSharePage(_ l: Link) -> URL? {
+    /// The item's dropbox.com page, for any link to something in Dropbox.
+    static func dropboxPage(_ l: Link) -> URL? {
         guard let ref = l.cloud, ref.provider == "dropbox" else { return nil }
-        return Cloud.dropboxSharePage(ref, localPath: localFile(l)?.path)
+        return Cloud.dropboxPage(ref, localPath: localFile(l)?.path)
     }
 
     /// umark://file?root=dropbox&path=/rel/path — opens on any Mac with that
@@ -83,13 +81,18 @@ enum Linker {
         return nil
     }
 
-    /// Resolve an incoming umark:// URL.
+    /// Resolve an incoming umark:// URL to the local file, or, for a Dropbox
+    /// item this Mac doesn't have (no Dropbox here, or not synced), to its
+    /// dropbox.com page.
     static func resolve(_ url: URL, store: Store) -> URL? {
         let items = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems ?? []
         func q(_ n: String) -> String? { items.first { $0.name == n }?.value }
         if let id = q("id"), let l = store.load().first(where: { $0.id == id }), let f = localFile(l) { return f }
-        if let root = q("root"), let path = q("path"),
-           let p = CloudRoots.localPath(for: CloudRef(provider: root, path: path)) { return URL(fileURLWithPath: p) }
+        if let root = q("root"), let path = q("path") {
+            let ref = CloudRef(provider: root, path: path)
+            if let p = CloudRoots.localPath(for: ref) { return URL(fileURLWithPath: p) }
+            if root == "dropbox" { return Cloud.dropboxPage(ref, localPath: nil) }
+        }
         if q("root") == nil, let p = q("path"), FileManager.default.fileExists(atPath: p) { return URL(fileURLWithPath: p) }
         return nil
     }

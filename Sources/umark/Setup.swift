@@ -136,17 +136,17 @@ enum Setup {
     /// Runs rclone, so slower than the rest: check it on demand, not on a timer.
     static func rclone() -> Check {
         var c = Check(id: "rclone", name: "rclone (cloud share links)", state: .missing, required: false,
-                      purpose: "private links for OneDrive files, and Google Drive files Drive for desktop has no id for; without it they get umark:// links. Dropbox links don't need it",
-                      fix: "brew install rclone, then rclone config to add a onedrive or drive remote.")
+                      purpose: "private OneDrive links, Google Drive links Drive for desktop has no id for, and Dropbox's Copy Share Link; without it they get umark:// links or the dropbox.com page",
+                      fix: "brew install rclone, then rclone config to add a dropbox, onedrive or drive remote.")
         guard let path = Rclone.path else { return c }
         // Names and types only: `config dump` also holds tokens.
         let remotes = ((try? Rclone.config()) ?? [:])
             .compactMap { name, conf -> String? in
-                guard let type = conf["type"] as? String, ["onedrive", "drive"].contains(type) else { return nil }
+                guard let type = conf["type"] as? String, ["dropbox", "onedrive", "drive"].contains(type) else { return nil }
                 return "\(type): \(name)"
             }.sorted()
         if remotes.isEmpty {
-            c.fix = "rclone is at \(path) but has no onedrive or drive remote: run rclone config."
+            c.fix = "rclone is at \(path) but has no dropbox, onedrive or drive remote: run rclone config."
         } else {
             c.state = .ok
             c.detail = "\(path) — \(remotes.joined(separator: ", ")). Tokens aren't checked here."

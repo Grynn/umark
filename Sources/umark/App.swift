@@ -23,6 +23,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         statusItem.button?.target = self
 
         model.onOpen = { [weak self] l in self?.popover.performClose(nil); self?.open(l) }
+        model.onShareLink = { [weak self] l in self?.popover.performClose(nil); self?.copyShareLink(l) }
         model.onSettings = { [weak self] in self?.popover.performClose(nil); self?.showSettings(activate: true) }
         popover.behavior = .transient
         popover.contentViewController = NSHostingController(rootView: LinksView(model: model))
@@ -157,6 +158,33 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
     }
 
+    /// A link others can open, for a Dropbox item: the item's shared link
+    /// (existing, else new) on the clipboard. If that can't be made (no
+    /// rclone, expired login, …), its dropbox.com page opens instead, where
+    /// the Share button makes one.
+    private func copyShareLink(_ l: Link) {
+        guard let ref = l.cloud, ref.provider == "dropbox" else { return }
+        let page = Linker.dropboxPage(l)
+        toast.show("Getting a Dropbox share link…", seconds: 20)
+        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+            let result = Result { try Cloud.dropboxShareLink(ref) }
+            DispatchQueue.main.async {
+                guard let self else { return }
+                switch result {
+                case .success(let url):
+                    var shared = l
+                    shared.url = url
+                    shared.kind = .cloud
+                    Clipboard.copy(shared)
+                    self.toast.show("Copied share link: \(l.title)")
+                case .failure(let e):
+                    if let page { NSWorkspace.shared.open(page) }
+                    self.toast.show("No share link (\(e)); use Share on dropbox.com", seconds: 6)
+                }
+            }
+        }
+    }
+
     // MARK: ⌃H
 
     private func capture() {
@@ -183,11 +211,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                     // The toast truncates in the middle, so the end of the
                     // note — the reason or the fix — stays visible.
                     let warn = link.note.map { " (" + $0.components(separatedBy: .newlines).joined(separator: " ") + ")" } ?? ""
-                    if warn.isEmpty, let share = Linker.dropboxSharePage(link) {
-                        // The copied link is owner-only; offer, never force,
-                        // the step that would let others in.
-                        self.toast.show("Copied private Dropbox link: \(link.title)", seconds: 6,
-                                        button: "Share…") { NSWorkspace.shared.open(share) }
+                    if warn.isEmpty, link.cloud?.provider == "dropbox" {
+                        // The copied umark:// link is private; offer, never
+                        // force, the step that would let others in.
+                        self.toast.show("Copied: \(link.title)", seconds: 6,
+                                        button: "Copy Share Link") { [weak self] in self?.copyShareLink(link) }
                     } else {
                         self.toast.show("Copied: \(link.title)\(warn)", seconds: warn.isEmpty ? 1.8 : 5)
                     }
