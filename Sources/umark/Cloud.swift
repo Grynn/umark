@@ -1,10 +1,11 @@
 import Foundation
 
 /// Links for files inside a cloud-synced folder that only the owner can open.
-/// Talks to each provider with the OAuth token rclone already holds.
+/// OneDrive and Google Drive talk to the provider with the OAuth token rclone
+/// already holds; Dropbox needs neither.
 ///
-/// - dropbox:  shared link with audience "no_one" (only people who already
-///             have access — i.e. you).
+/// - dropbox:  the item's dropbox.com/home page (owner only; no API call).
+///             Sharing it is a separate step the user chooses afterwards.
 /// - onedrive: the item's webUrl (only people it's shared with — you).
 /// - gdrive:   drive.google.com/open?id=… (private unless shared).
 ///
@@ -15,7 +16,7 @@ enum Cloud {
 
     static func shareLink(for ref: CloudRef, localPath: String) throws -> String {
         switch ref.provider {
-        case "dropbox": return try dropbox(ref)
+        case "dropbox": return dropbox(ref, isDirectory: isDirectory(localPath))
         case "onedrive": return try onedrive(ref)
         case "gdrive": return try gdrive(ref, localPath: localPath)
         default: throw CaptureError("\(ref.provider) has no share-link API")
@@ -24,29 +25,33 @@ enum Cloud {
 
     // MARK: Dropbox
 
-    static func dropbox(_ ref: CloudRef) throws -> String {
-        let remote = try Rclone.remote(type: "dropbox", provider: "dropbox")
-        try Rclone.stat(remote, ref.path)   // also refreshes the token
-        let token = try Rclone.accessToken(remote)
+    /// The item's page on dropbox.com, which opens only for someone signed in
+    /// to this Dropbox, i.e. the owner. No API call and no rclone: the path is
+    /// already relative to the Dropbox root. Creating a shared link is a
+    /// separate step the user picks (`dropboxSharePage`), never done on ⌃H.
+    ///
+    /// Folders open as the folder; files open in the preview of their parent
+    /// folder (`?preview=<name>`), the form dropbox.com itself uses.
+    static func dropbox(_ ref: CloudRef, isDirectory: Bool) -> String {
+        let path = ref.path.count > 1 && ref.path.hasSuffix("/") ? String(ref.path.dropLast()) : ref.path
+        let base = "https://www.dropbox.com/home"
+        guard path != "/", !path.isEmpty else { return base }
+        if isDirectory { return base + pathEncode(path) }
+        let parent = (path as NSString).deletingLastPathComponent
+        let name = (path as NSString).lastPathComponent
+        let q = name.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed.subtracting(CharacterSet(charactersIn: "&=+#?"))) ?? name
+        return base + (parent == "/" ? "" : pathEncode(parent)) + "?preview=" + q
+    }
 
-        let body: [String: Any] = ["path": ref.path,
-                                   "settings": ["audience": "no_one", "access": "viewer"]]
-        let (status, json) = try http("https://api.dropboxapi.com/2/sharing/create_shared_link_with_settings",
-                                      token: token, body: body)
-        if status == 200, let url = json["url"] as? String { return url }
-
-        // A link already exists: reuse it only if it isn't public.
-        let (s2, j2) = try http("https://api.dropboxapi.com/2/sharing/list_shared_links",
-                                token: token, body: ["path": ref.path, "direct_only": true])
-        if s2 == 200, let links = j2["links"] as? [[String: Any]] {
-            for l in links {
-                let perms = l["link_permissions"] as? [String: Any]
-                let aud = (perms?["effective_audience"] as? [String: Any])?[".tag"] as? String
-                    ?? (perms?["resolved_visibility"] as? [String: Any])?[".tag"] as? String
-                if let url = l["url"] as? String, aud != nil, aud != "public" { return url }
-            }
-        }
-        throw CaptureError("Dropbox: \(json["error_summary"] as? String ?? "HTTP \(status)")")
+    /// Where to manage sharing for a Dropbox item. dropbox.com has no
+    /// documented deep link to its Share dialog, so this is the item's own
+    /// page: a folder's header and a file's preview both carry the Share
+    /// button, which leads to Copy link, link settings and who has access.
+    /// Without a local copy to check, the path is taken as a file only when
+    /// its last component has an extension.
+    static func dropboxSharePage(_ ref: CloudRef, localPath: String?) -> URL? {
+        let dir = localPath.map(isDirectory) ?? (ref.path as NSString).pathExtension.isEmpty
+        return URL(string: dropbox(ref, isDirectory: dir))
     }
 
     // MARK: OneDrive
@@ -87,6 +92,11 @@ enum Cloud {
     }
 
     // MARK: helpers
+
+    static func isDirectory(_ path: String) -> Bool {
+        var dir: ObjCBool = false
+        return FileManager.default.fileExists(atPath: path, isDirectory: &dir) && dir.boolValue
+    }
 
     static func pathEncode(_ p: String) -> String {
         p.split(separator: "/", omittingEmptySubsequences: false).map {

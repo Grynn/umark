@@ -47,7 +47,7 @@ Hookmark pioneered "copy a link to whatever you're looking at" on the Mac, and i
   - Roam block URLs
   - Gmail thread URLs, with the thread id in the clear
   - Apple Notes `applenotes:` links
-  - private Dropbox, OneDrive and Google Drive share links
+  - private Dropbox, OneDrive and Google Drive links
 
   These open on any of your devices, with or without umark.
 - **Readable fallback links.** Some things have no real link, such as files in iCloud Drive or on your disk. Only then does umark make its own `umark://file?root=dropbox&path=/Projects/plan.pdf` link. The path is relative to the synced folder, so the link opens on every Mac where umark is installed and that folder syncs.
@@ -98,13 +98,13 @@ For a file inside a synced cloud folder, umark makes the most portable link it c
 
 | Folder | Link |
 |---|---|
-| Dropbox | a shared link with audience *no one*, so only people who already have access (you) can open it |
+| Dropbox | the item's `dropbox.com/home/…` page, which only you can open (signed in to your Dropbox). Nothing is shared: the toast offers **Share…**, which opens that page on dropbox.com, where the Share button sets up a link or invites people. The same is in the history's right-click menu as **Share on Dropbox…** |
 | OneDrive | the file's web link, which only you can open unless you've shared it |
 | Google Drive | `drive.google.com/open?id=…`, which is private unless you've shared it |
 | iCloud Drive, apps' iCloud folders (e.g. Obsidian vaults), Box, Proton Drive and other `~/Library/CloudStorage` folders | `umark://file?root=<provider>&path=…` |
 | anywhere else | `umark://file?path=/full/path` |
 
-Dropbox and OneDrive links are made through [rclone](https://rclone.org), which logs in to your account once (`brew install rclone`, then `rclone config`). Google Drive links come from Drive for desktop; rclone is needed only for files Drive for desktop has no id for. umark uses rclone's login and stores no passwords of its own. If rclone is missing or a share link fails, umark copies the `umark://` link instead, and the toast says why.
+Dropbox links need nothing: umark builds them from the file's path in your Dropbox folder. OneDrive links are made through [rclone](https://rclone.org), which logs in to your account once (`brew install rclone`, then `rclone config`). Google Drive links come from Drive for desktop; rclone is needed only for files Drive for desktop has no id for. umark uses rclone's login and stores no passwords of its own. If rclone is missing or a share link fails, umark copies the `umark://` link instead, and the toast says why.
 
 ## Where things are kept
 
@@ -131,7 +131,7 @@ Optional settings look like this:
 
 - umark reads only what ⌃H needs from the front app, using Accessibility or Apple Events.
 - For Notes links, it opens Notes' database read-only and reads two values: the selected note's id and its owner.
-- It checks GitHub Releases for app updates. For files in Dropbox, OneDrive or Google Drive, it looks the file up and, for Dropbox, creates a private share link. That goes through rclone and the provider's API, using your rclone login.
+- It checks GitHub Releases for app updates. For files in OneDrive or Google Drive, it may look the file up through rclone and the provider's API, using your rclone login. Dropbox links are built locally, with no network call, and umark never creates Dropbox shared links itself.
 - To get a highlighted Roam block, it sends ⌘C to Roam, reads the block id from the clipboard, and then puts your clipboard back.
 - In the ChatGPT desktop app, umark can read the conversation URL from the chat title menu. For Codex, it can invoke the app’s **Copy deeplink** command. Both use the existing Accessibility permission.
 - Nothing else leaves your Mac. There's no analytics.

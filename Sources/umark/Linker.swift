@@ -21,7 +21,13 @@ enum Linker {
             link.cloud = CloudRoots.ref(for: path)
             link.url = fileURL(link)
             if let ref = link.cloud {
-                if let cached = store.existingShare(for: ref) {
+                if ref.provider == "dropbox" {
+                    // Owner-only dropbox.com page, made locally: never fails,
+                    // needs no rclone, and shares nothing. Sharing is offered
+                    // afterwards (toast button, popover menu).
+                    link.url = Cloud.dropbox(ref, isDirectory: Cloud.isDirectory(path))
+                    link.kind = .cloud
+                } else if let cached = store.existingShare(for: ref) {
                     link.url = cached; link.kind = .cloud
                 } else if Cloud.providers.contains(ref.provider) {
                     progress("Creating \(ref.provider) link…")
@@ -37,6 +43,13 @@ enum Linker {
             }
         }
         return link
+    }
+
+    /// The dropbox.com page to share a Dropbox item from, for any link to a
+    /// file in Dropbox (whatever kind of link was copied for it).
+    static func dropboxSharePage(_ l: Link) -> URL? {
+        guard let ref = l.cloud, ref.provider == "dropbox" else { return nil }
+        return Cloud.dropboxSharePage(ref, localPath: localFile(l)?.path)
     }
 
     /// umark://file?root=dropbox&path=/rel/path — opens on any Mac with that

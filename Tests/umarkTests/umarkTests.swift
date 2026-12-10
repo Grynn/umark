@@ -175,6 +175,24 @@ final class TextFragmentTests: XCTestCase {
 }
 
 final class CloudTests: XCTestCase {
+    func testDropboxLinksAreOwnerOnlyHomePages() {
+        func link(_ path: String, dir: Bool) -> String { Cloud.dropbox(CloudRef(provider: "dropbox", path: path), isDirectory: dir) }
+        XCTAssertEqual(link("/Backup/Zone DNS Files", dir: true), "https://www.dropbox.com/home/Backup/Zone%20DNS%20Files")
+        XCTAssertEqual(link("/Backup/Zone DNS Files/", dir: true), "https://www.dropbox.com/home/Backup/Zone%20DNS%20Files")
+        XCTAssertEqual(link("/Projects/Q&A #2/plan v1.pdf", dir: false),
+                       "https://www.dropbox.com/home/Projects/Q&A%20%232?preview=plan%20v1.pdf")
+        XCTAssertEqual(link("/a+b=c?.txt", dir: false), "https://www.dropbox.com/home?preview=a%2Bb%3Dc%3F.txt")
+        XCTAssertEqual(link("/", dir: true), "https://www.dropbox.com/home")
+    }
+
+    func testDropboxSharePageGuessesFolderWithoutLocalCopy() {
+        let ref = CloudRef(provider: "dropbox", path: "/Docs/notes.md")
+        XCTAssertEqual(Cloud.dropboxSharePage(ref, localPath: nil)?.absoluteString,
+                       "https://www.dropbox.com/home/Docs?preview=notes.md")
+        XCTAssertEqual(Cloud.dropboxSharePage(CloudRef(provider: "dropbox", path: "/Docs/Taxes"), localPath: nil)?.absoluteString,
+                       "https://www.dropbox.com/home/Docs/Taxes")
+    }
+
     func testProviderForCloudStorageFolders() {
         let cases: [(String, String?)] = [
             ("Dropbox", "dropbox"), ("Dropbox (Personal)", "dropbox"), ("Dropbox-Work", "dropbox"),

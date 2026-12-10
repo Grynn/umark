@@ -33,7 +33,7 @@ swift test                          # unit tests; no permissions, apps or networ
 | `Claude.swift` | Claude desktop app: the conversation from the claude.ai `AXWebArea`'s URL, mapped to its best link |
 | `Notes.swift` | Apple Notes: AppleScript gives the note id; `NoteStore.sqlite` (read-only) gives the uuid and owner for the `applenotes:` link |
 | `Linker.swift` | `Captured` → `Link`: cloud share links, `umark://` fallbacks, resolving `umark://` links |
-| `Cloud.swift` | Dropbox, OneDrive and Google Drive share links using rclone's OAuth tokens |
+| `Cloud.swift` | cloud links: Dropbox's owner-only `dropbox.com/home` page (built locally, no API) and its Share page; OneDrive and Google Drive via rclone's OAuth tokens |
 | `Config.swift` | `~/.config/umark/config.json` (read, and "store" written after a move), the current history folder, `CloudRoots` (synced folders and their provider names) |
 | `Store.swift` | `Link`; the history log: append-only JSONL, one file per Mac, merged on read, deletes are tombstones. Reads never block on iCloud-evicted files; they start the download and report them |
 | `Migration.swift` | where the history defaults to (`StoreRoots`: iCloud Drive `umark/`, unless a history is already in Dropbox `Apps/umark/`), moving it between the two (copy and merge every Mac's file, verify, switch, leave `MOVED.json`), and following another Mac's `MOVED.json` at launch |
@@ -41,7 +41,7 @@ swift test                          # unit tests; no permissions, apps or networ
 | `SettingsView.swift` | the Settings window (`SetupModel` rechecks every 2 s while it's open) |
 | `ListView.swift` | the popover list and the clipboard writer (plain URL + HTML `<a>`) |
 | `AX.swift` | Accessibility helpers, `Script` (NSAppleScript on one serial queue), `CaptureError` |
-| `Toast.swift` | the HUD under the menu bar |
+| `Toast.swift` | the HUD under the menu bar, optionally with one button (Dropbox's **Share…**) that works without taking focus |
 | `Tests/umarkTests/` | unit tests: pure logic with synthetic fixtures |
 | `extras/hookmark/` | optional AppleScripts for people who also use Hookmark; umark itself never uses Hookmark |
 

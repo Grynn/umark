@@ -183,7 +183,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                     // The toast truncates in the middle, so the end of the
                     // note — the reason or the fix — stays visible.
                     let warn = link.note.map { " (" + $0.components(separatedBy: .newlines).joined(separator: " ") + ")" } ?? ""
-                    self.toast.show("Copied: \(link.title)\(warn)", seconds: warn.isEmpty ? 1.8 : 5)
+                    if warn.isEmpty, let share = Linker.dropboxSharePage(link) {
+                        // The copied link is owner-only; offer, never force,
+                        // the step that would let others in.
+                        self.toast.show("Copied private Dropbox link: \(link.title)", seconds: 6,
+                                        button: "Share…") { NSWorkspace.shared.open(share) }
+                    } else {
+                        self.toast.show("Copied: \(link.title)\(warn)", seconds: warn.isEmpty ? 1.8 : 5)
+                    }
                 case .failure(let e):
                     NSSound.beep()
                     self.toast.show("umark: \(e)", seconds: 4)

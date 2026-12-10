@@ -167,6 +167,9 @@ struct LinksView: View {
         if let f = Linker.localFile(l) {
             Button("Reveal in Finder") { NSWorkspace.shared.activateFileViewerSelecting([f]) }
         }
+        if let share = Linker.dropboxSharePage(l) {
+            Button("Share on Dropbox…") { NSWorkspace.shared.open(share) }
+        }
         if l.kind == .cloud || l.kind == .file {
             Button("Copy umark:// Link") {
                 NSPasteboard.general.clearContents()
