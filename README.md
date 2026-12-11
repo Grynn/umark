@@ -152,6 +152,24 @@ $U version
 
 `capture`, `link` and `roam` run with the permissions of whatever runs them (your terminal or your agent), not umark's own. `doctor` asks the running app, so it always reports umark's own permissions.
 
+### From Linux or a headless agent
+
+Use the companion CLI from a checkout. It requires Python 3.8+ and does not
+read or upload files, access cloud accounts, or write bookmark history:
+
+```bash
+python3 scripts/umark.py link --root dropbox '/Statements/April + May.pdf'
+python3 scripts/umark.py link --root icloud '/Statements/April + May.pdf'
+```
+
+The command prints one raw `umark://file` URL. Use the slash-prefixed path within
+the selected sync folder **on the receiving Mac**, not a path from the agent's
+workspace. Omit `--root` only to point to an absolute path on that Mac. The file
+must already be there or accessible via the owner's Dropbox account. The link
+includes the path; it is a bookmark, not a file upload or a permission grant.
+If the file already has a native private URL (for example, a Gmail message with
+the original attachment), prefer that URL.
+
 ## Limitations
 
 - The hotkey is fixed at ⌃H. In terminals and Emacs, ⌃H means backspace, and umark takes it from them. Hookmark also uses ⌃H by default, so change Hookmark's shortcut if you use both.
