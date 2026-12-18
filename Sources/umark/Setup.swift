@@ -38,6 +38,9 @@ enum Setup {
     static let statusFile = Config.home.appendingPathComponent("Library/Application Support/umark/status.json")
     static let doctorNotification = Notification.Name("com.grynn.umark.doctor")
     static let settingsNotification = Notification.Name("com.grynn.umark.settings")
+    /// `umark capture --app`: the running app captures with its own permissions.
+    static let captureNotification = Notification.Name("com.grynn.umark.capture")
+    static let captureFile = Config.home.appendingPathComponent("Library/Application Support/umark/capture.json")
 
     static var version: String { Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "dev" }
 

@@ -29,6 +29,27 @@ enum AX {
         AXUIElementSetAttributeValue(app(pid), "AXManualAccessibility" as CFString, kCFBooleanTrue)
     }
 
+    /// Chrome 159 dropped AXManualAccessibility (-25205, unsupported), so its
+    /// page tree stayed unbuilt: windows showed only an AXGroup carrying the
+    /// page's URL. AXEnhancedUserInterface, the switch screen readers flip,
+    /// still makes Chrome build it, though the call itself reports -25208.
+    /// It has to reach the browser process: an installed web app's shim
+    /// ignores it. Both are set on both, for older Chromiums and Electron.
+    static func enableChromiumAccessibility(_ pids: [pid_t]) {
+        for pid in Set(pids) {
+            AXUIElementSetAttributeValue(app(pid), "AXManualAccessibility" as CFString, kCFBooleanTrue)
+            AXUIElementSetAttributeValue(app(pid), "AXEnhancedUserInterface" as CFString, kCFBooleanTrue)
+        }
+    }
+
+    /// The element nearest the top of `window` that carries an http(s) page
+    /// URL. Chromium puts it on a plain AXGroup before the page tree exists.
+    static func pageURLElement(in window: AXUIElement) -> AXUIElement? {
+        find(window, maxDepth: 4, budget: 400) {
+            ["http", "https"].contains(((attr($0, "AXURL") as? URL)?.scheme ?? "").lowercased())
+        }
+    }
+
     /// Depth-first search, bounded so a huge DOM can't stall the hotkey.
     /// `prune` stops the walk going below a node that didn't match.
     static func find(_ root: AXUIElement, maxDepth: Int = 60, budget: Int = 20000,
@@ -93,6 +114,22 @@ enum AX {
     }
 
     static func role(_ e: AXUIElement) -> String? { string(e, kAXRoleAttribute) }
+
+    /// An indented outline of the tree under `root` (role, title, URL), for
+    /// `umark ax`: what an app really exposes when a capture finds nothing.
+    static func outline(_ root: AXUIElement, maxDepth: Int = 14, limit: Int = 400) -> String {
+        var lines: [String] = []
+        func walk(_ e: AXUIElement, _ d: Int) {
+            guard lines.count < limit, d <= maxDepth else { return }
+            var line = String(repeating: "  ", count: d) + (role(e) ?? "?")
+            if let t = string(e, kAXTitleAttribute), !t.isEmpty { line += " \"" + t.prefix(60) + "\"" }
+            if let u = attr(e, "AXURL") as? URL { line += " <" + u.absoluteString.prefix(80) + ">" }
+            lines.append(line)
+            children(e).forEach { walk($0, d + 1) }
+        }
+        walk(root, 0)
+        return lines.joined(separator: "\n")
+    }
     static func classes(_ e: AXUIElement) -> [String] { attr(e, "AXDOMClassList") as? [String] ?? [] }
     static func domID(_ e: AXUIElement) -> String? { string(e, "AXDOMIdentifier") }
 }

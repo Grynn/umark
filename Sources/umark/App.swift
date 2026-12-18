@@ -50,6 +50,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                         object: nil, suspensionBehavior: .deliverImmediately)
         dnc.addObserver(self, selector: #selector(showSettingsInFront), name: Setup.settingsNotification,
                         object: nil, suspensionBehavior: .deliverImmediately)
+        dnc.addObserver(self, selector: #selector(captureRequested(_:)), name: Setup.captureNotification,
+                        object: nil, suspensionBehavior: .deliverImmediately)
         // Missing the one required permission: show the guide, but don't take
         // focus from whatever the user is typing in.
         if !AXIsProcessTrusted() { showSettings(activate: false) }
@@ -85,6 +87,41 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             }
             // Not on Migration.queue: a Move button press shouldn't wait for this.
             DispatchQueue.global(qos: .utility).async { _ = Store.download(store.dir, timeout: 30) }
+        }
+    }
+
+    /// `umark capture --app <bundle-id>`: capture as ⌃H would, but with the
+    /// app's own permissions (a terminal's differ), for testing and agents.
+    /// Nothing is copied or logged. The object is "<nonce> <bundle-id>", or
+    /// "<nonce> ax <bundle-id>" for `umark ax`.
+    @objc private func captureRequested(_ n: Notification) {
+        guard let req = n.object as? String, let sp = req.firstIndex(of: " ") else { return }
+        let nonce = String(req[..<sp])
+        var bid = String(req[req.index(after: sp)...])
+        let ax = bid.hasPrefix("ax ")   // `umark ax`: the window's AX outline instead
+        if ax { bid.removeFirst(3) }
+        let store = self.store
+        Script.queue.async {
+            var out: [String: String] = ["request": nonce]
+            if let app = NSRunningApplication.runningApplications(withBundleIdentifier: bid)
+                .min(by: { ($0.activationPolicy == .regular ? 0 : 1) < ($1.activationPolicy == .regular ? 0 : 1) }) {
+                if ax {
+                    let browser = Chromium.browserBundleID(bid).flatMap { base in
+                        NSRunningApplication.runningApplications(withBundleIdentifier: base).first { $0.activationPolicy == .regular }
+                    }
+                    AX.enableChromiumAccessibility([app.processIdentifier] + (browser.map { [$0.processIdentifier] } ?? []))
+                    Thread.sleep(forTimeInterval: 1)
+                    out["markdown"] = AX.focusedWindow(app.processIdentifier).map { AX.outline($0, maxDepth: 30, limit: 3000) }
+                        ?? AX.outline(AX.app(app.processIdentifier), maxDepth: 3)
+                } else { do {
+                    let link = Linker.make(try Capture.front(app), app: app, store: store) { _ in }
+                    out["markdown"] = link.markdown
+                    out["note"] = link.note
+                } catch { out["error"] = "\(error)" } }
+            } else { out["error"] = "\(bid) isn't running" }
+            if let data = try? JSONSerialization.data(withJSONObject: out) {
+                try? data.write(to: Setup.captureFile, options: .atomic)
+            }
         }
     }
 

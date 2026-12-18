@@ -14,7 +14,7 @@ umark (universal bookmarks) is a menu-bar app. Pressing ⌃H in any app bookmark
    - Don't bring apps to the front, especially in a loop. The user may be typing, and anything that takes focus sends their keystrokes into the wrong app.
 2. **Check permissions with `umark doctor`, nothing else.** A permission check run in your own shell reports *your* terminal's permissions, not umark's. `doctor` asks the running umark app.
 3. **Never print secrets.** `rclone config dump`, `~/.config/rclone/rclone.conf` and rclone's output may contain OAuth tokens.
-4. **Ask before anything that leaves the Mac.** That means `umark link`, or `umark capture` on a file in Dropbox, OneDrive or Google Drive. These look the file up with the provider, and for Dropbox they create a private share link (only the user can open it). Tell the user first.
+4. **Ask before anything that leaves the Mac.** That means `umark link`, or `umark capture` on a file in OneDrive or Google Drive. These look the file up with the provider. Tell the user first. (Dropbox files get a `umark://` link with no network call; only **Copy Share Link** in the app talks to Dropbox.)
 5. **Report back.** At the end, summarize what's installed, what `umark doctor` says, and which [USER] steps remain.
 6. **Warn before focus changes.**
    - `umark settings` brings umark's Settings window to the front. Tell the user first and wait for them to say go.
@@ -136,7 +136,7 @@ Ask the user to:
 
 You can read what was copied with `pbpaste`, but only after they've pressed ⌃H.
 
-`~/Applications/umark.app/Contents/MacOS/umark capture com.apple.finder` prints the link ⌃H would make in Finder. It runs with your permissions, not umark's, so it checks the logic, not the setup. Ask the user first: macOS may show an Automation prompt for your terminal, and if the selected file is in Dropbox or OneDrive it creates a private share link.
+`~/Applications/umark.app/Contents/MacOS/umark capture com.apple.finder` prints the link ⌃H would make in Finder. It runs with your permissions, not umark's, so it checks the logic, not the setup. Ask the user first: macOS may show an Automation prompt for your terminal, and if the selected file is in OneDrive it looks it up there. `umark capture --app <bundle-id>` has the running app do the same capture with *its* permissions (nothing is copied or logged), and `umark ax <bundle-id>` prints the outline of that app's front window as umark's Accessibility sees it: use them when a capture fails for the user but you can't reproduce it.
 
 ## 5. Optional: private share links for cloud files
 
@@ -149,10 +149,10 @@ rclone listremotes                       # existing remotes, names only (safe to
 
 **[USER]** runs `rclone config` in their terminal and creates a `dropbox` and/or `onedrive` remote at the drive root. Logging in opens a browser. It's interactive, so let them drive it. Google Drive needs no setup if Drive for desktop is installed.
 
-Check: in `~/Applications/umark.app/Contents/MacOS/umark doctor`, the `rclone (cloud share links)` line starts with `ok`, and the line under it gives rclone's path and remote names. In `--json`, the check with id `rclone` has state `ok` and a `detail`. To test, ask the user first, because this creates a private share link in their Dropbox:
+Check: in `~/Applications/umark.app/Contents/MacOS/umark doctor`, the `rclone (cloud share links)` line starts with `ok`, and the line under it gives rclone's path and remote names. In `--json`, the check with id `rclone` has state `ok` and a `detail`. To test Dropbox, the user right-clicks a Dropbox item in umark's list and picks **Copy Share Link**: the clipboard should hold a `https://www.dropbox.com/scl/…` link. If dropbox.com opens instead, the toast says why. For OneDrive, ask the user first:
 
 ```bash
-~/Applications/umark.app/Contents/MacOS/umark link "$HOME/Library/CloudStorage/Dropbox/<some file>"   # expect https://www.dropbox.com/scl/fi/…
+~/Applications/umark.app/Contents/MacOS/umark link "$HOME/Library/CloudStorage/OneDrive-Personal/<some file>"   # expect an https://onedrive.live.com/… or sharepoint link
 ```
 
 If it prints a `umark://` link with a `note:` about a failed share link, follow the note. The usual fix is `rclone config reconnect <remote>:`, which **[USER]** runs because it opens a browser login.

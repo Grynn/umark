@@ -8,6 +8,8 @@ let usage = """
 usage: umark doctor [--json]         permissions and setup of the running app (exit 0 ready, 1 not, 2 not running/no answer)
        umark settings                bring the running app's Settings window to the front (exit 2 if not running)
        umark capture [bundle-id]     print the link ⌃H would make for the front (or named) app
+       umark capture --app <bundle-id>   the same, done by the running app with its permissions (nothing copied or logged)
+       umark ax <bundle-id>          outline of that app's front window as the running app's Accessibility sees it
        umark roam                    print the link for the front Roam window
        umark link <path>             print the link for a file (cloud share link if possible)
        umark version
@@ -52,6 +54,25 @@ if let cmd = args.first {
             print(link.markdown)
             if let n = link.note { FileHandle.standardError.write(Data("note: \(n)\n".utf8)) }
             exit(0)
+        case "capture" where args.dropFirst().first == "--app" && args.count > 2,
+             "ax" where args.count > 1:
+            guard Doctor.appRunning else { exit(Doctor.notRunning()) }
+            let nonce = UUID().uuidString
+            let target = cmd == "ax" ? "ax " + args[args.startIndex + 1] : args[args.startIndex + 2]
+            DistributedNotificationCenter.default().postNotificationName(
+                Setup.captureNotification, object: nonce + " " + target, deliverImmediately: true)
+            for _ in 0..<200 {
+                if let d = try? Data(contentsOf: Setup.captureFile),
+                   let r = try? JSONSerialization.jsonObject(with: d) as? [String: String], r["request"] == nonce {
+                    if let e = r["error"] { throw CaptureError(e) }
+                    print(r["markdown"] ?? "")
+                    if let n = r["note"] { FileHandle.standardError.write(Data("note: \(n)\n".utf8)) }
+                    exit(0)
+                }
+                Thread.sleep(forTimeInterval: 0.1)
+            }
+            FileHandle.standardError.write(Data("umark didn't answer; is it the same version? Quit and reopen it.\n".utf8))
+            exit(2)
         case "roam", "capture":
             let app = cmd == "roam"
                 ? NSRunningApplication.runningApplications(withBundleIdentifier: Roam.bundleID).first

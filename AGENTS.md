@@ -21,8 +21,8 @@ swift test                          # unit tests; no permissions, apps or networ
 
 | File | Role |
 |---|---|
-| `Sources/umark/main.swift` | CLI commands (`doctor`, `settings`, `capture`, `link`, `roam`, `version`); with no arguments, starts the app |
-| `App.swift` | `AppDelegate`: menu-bar item, popover, Settings window, the ⌃H handler (`capture()`), `umark://` URLs, `doctor`/`settings` requests from the CLI |
+| `Sources/umark/main.swift` | CLI commands (`doctor`, `settings`, `capture`, `capture --app`, `ax`, `link`, `roam`, `version`); with no arguments, starts the app |
+| `App.swift` | `AppDelegate`: menu-bar item, popover, Settings window, the ⌃H handler (`capture()`), `umark://` URLs, `doctor`/`settings`/`capture --app`/`ax` requests from the CLI |
 | `Updater.swift` | Sparkle controller, manual checks and the install-on-quit callback used by Settings |
 | `HotKey.swift` | Carbon global hotkey; needs no permission |
 | `Capture.swift` | `Capture.front(app)` picks a capturer by bundle id and returns `Captured` (`.web`, `.roam` or `.file`). Also Finder, Office, Safari, the generic `AXDocument` capturer, and `TextFragment` |
@@ -60,7 +60,7 @@ What happens on ⌃H:
 - **Threading:** all AppleScript, Accessibility and Apple Event work runs on `Script.queue`, never on the main thread. The UI runs on main.
 - **Targeting processes:** target the process (pid), not the bundle id. `tell application id "com.google.Chrome"` can reach a headless Chrome launched by a test harness.
 - **Accessibility first:** prefer Accessibility over AppleScript where both work. It needs one permission instead of one per app, and it reaches web apps.
-- **Electron and Chromium:** they build their AX tree only after `AXManualAccessibility` is set (`AX.enableWebAccessibility`).
+- **Electron and Chromium:** they build their AX tree only after `AXManualAccessibility` is set (`AX.enableWebAccessibility`). Chrome 159 dropped that attribute (-25205): it builds the page tree for `AXEnhancedUserInterface` instead, set on the browser process (an installed web app's shim ignores it), even though the call reports -25208. Until it does, a window shows only an `AXGroup` carrying the page URL (`AX.enableChromiumAccessibility`, `AX.pageURLElement`).
 - **Comments:** they explain *why*, especially the platform quirks. Keep the existing density.
 
 ## Testing without harming the user's Mac
@@ -73,6 +73,8 @@ The user is usually working while you run things.
   - `umark capture <bundle-id>` against apps that are *not* in front. It doesn't change the app, and Roam's ⌘C path runs only when Roam is in front. But for a file in Dropbox, OneDrive or Google Drive it may create a private share link (ask first, as for `link`), and the first AppleScript to an app can make macOS show an Automation prompt for your terminal.
   - `umark link <file>`, which may look up a OneDrive or Google Drive file through rclone, so ask first. It never creates a Dropbox shared link; only **Copy Share Link** in the app does.
   - `umark doctor`
+  - `umark capture --app <bundle-id>`: the running app captures with its own permissions; nothing is copied or logged. Use it when a capture fails for the user but `capture` can't reproduce it from your terminal.
+  - `umark ax <bundle-id>`: the outline of that app's front window as umark's Accessibility sees it (roles, titles, URLs). It switches on the app's web accessibility first, as a capture does.
 - **Permissions:** `capture`, `link` and `roam` run with the caller's permissions (your terminal's), not umark.app's. Only `doctor` reports umark's own.
 - **Checking UI without showing it:** host the SwiftUI view in an `NSHostingView` inside a borderless window that is never ordered front, then `cacheDisplay(in:to:)` it to a PNG. For `SettingsView`, render `.content`.
 - **History moves:** never run a move against the real history. Tests pass a `StoreRoots` of temporary folders and their own config path (`Config.writeStore(_:file:)`).

@@ -39,9 +39,25 @@ enum Chromium {
                 .first { $0.activationPolicy == .regular }?.processIdentifier ?? app.processIdentifier
         let tab = Events.prop("acTa", Events.window(1))
 
-        AX.enableWebAccessibility(app.processIdentifier)
-        if let w = AX.focusedWindow(app.processIdentifier), let area = AX.webArea(in: w),
-           let url = (AX.attr(area, "AXURL") as? URL)?.absoluteString, !url.isEmpty {
+        AX.enableChromiumAccessibility([app.processIdentifier, pid])
+        // Chromium builds the page's AX tree only once asked, and
+        // asynchronously: the first look after enabling can find a window
+        // with no web area yet. Look again briefly, then settle for the
+        // element carrying the page URL (no row or text selection then).
+        var why = "no window"
+        var found: (AXUIElement, String)?
+        for attempt in 0..<4 where found == nil {
+            if attempt > 0 { Thread.sleep(forTimeInterval: 0.25) }
+            guard let w = AX.focusedWindow(app.processIdentifier) else { why = "no window"; continue }
+            guard let area = AX.webArea(in: w) ?? (attempt == 3 ? AX.pageURLElement(in: w) : nil) else {
+                why = "no web page in its window"; continue
+            }
+            guard let url = (AX.attr(area, "AXURL") as? URL)?.absoluteString, !url.isEmpty else {
+                why = "the page has no address"; continue
+            }
+            found = (area, url)
+        }
+        if let (area, url) = found {
             // A network-error page's document is chrome-error://; the tab still shows the address.
             if url.hasPrefix("chrome-error:"),
                let real = (try? Events.send(pid, "core", "getd", Events.prop("URL ", tab)))?.stringValue, !real.isEmpty {
@@ -54,7 +70,10 @@ enum Chromium {
         // No Accessibility: the browser's front window, which is only the
         // right one when the browser itself is in front.
         guard app.bundleIdentifier == base else {
-            throw CaptureError("grant umark Accessibility to link from \(app.localizedName ?? "this app")")
+            let name = app.localizedName ?? "this app"
+            throw CaptureError(AXIsProcessTrusted()
+                ? "couldn't read the page from \(name): \(why)"
+                : "grant umark Accessibility to link from \(name)")
         }
         let url = try Events.send(pid, "core", "getd", Events.prop("URL ", tab)).stringValue ?? ""
         guard !url.isEmpty else { throw CaptureError("no browser tab") }
