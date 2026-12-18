@@ -3,7 +3,7 @@ import Foundation
 /// Links for files inside a cloud-synced folder that only the owner can open.
 /// Talks to each provider with the OAuth token rclone already holds.
 ///
-/// - dropbox:  nothing on ⌃H (umark:// link); a shared link on request.
+/// - dropbox:  nothing (umark://dropbox:/… link; shared on dropbox.com).
 /// - onedrive: the item's webUrl (only people it's shared with — you).
 /// - gdrive:   drive.google.com/open?id=… (private unless shared).
 ///
@@ -23,10 +23,10 @@ enum Cloud {
 
     // MARK: Dropbox
     //
-    // ⌃H never calls Dropbox: a Dropbox item gets a umark:// link, which opens
-    // the local copy on any Mac that syncs Dropbox, and the item's dropbox.com
-    // page elsewhere (`dropboxPage`). A link others can open is a separate
-    // step the user picks: `dropboxShareLink`, else the page to share it from.
+    // ⌃H never calls Dropbox: a Dropbox item gets a umark://dropbox:/… link,
+    // which opens the local copy on any Mac that syncs Dropbox and the
+    // item's dropbox.com page elsewhere. Sharing is done on that page too:
+    // umark makes no shared links itself.
 
     /// The item's page on dropbox.com, which opens only for someone signed in
     /// to this Dropbox (the owner). Folders open as the folder; files open in
@@ -52,25 +52,28 @@ enum Cloud {
         return URL(string: dropboxPage(ref, isDirectory: dir))
     }
 
-    /// A shared link others can open, made only when the user asks. Reuses the
-    /// item's existing link if it has one; otherwise creates one with the
-    /// account's default settings, as dropbox.com's own Copy link does.
-    static func dropboxShareLink(_ ref: CloudRef) throws -> String {
-        let remote = try Rclone.remote(type: "dropbox", provider: "dropbox")
-        try Rclone.stat(remote, ref.path)   // also refreshes the token
-        let token = try Rclone.accessToken(remote)
-
-        let (s1, j1) = try http("https://api.dropboxapi.com/2/sharing/list_shared_links",
-                                token: token, body: ["path": ref.path, "direct_only": true])
-        if s1 == 200, let url = (j1["links"] as? [[String: Any]])?.first?["url"] as? String { return url }
-
-        let (status, json) = try http("https://api.dropboxapi.com/2/sharing/create_shared_link_with_settings",
-                                      token: token, body: ["path": ref.path])
-        if status == 200, let url = json["url"] as? String { return url }
-        // Lost a race with another client: Dropbox hands back the existing link.
-        let existing = ((json["error"] as? [String: Any])?["shared_link_already_exists"] as? [String: Any])?["metadata"] as? [String: Any]
-        if let url = existing?["url"] as? String { return url }
-        throw CaptureError("Dropbox: \(json["error_summary"] as? String ?? "HTTP \(status)")")
+    /// Where a cloud item can be opened on the web, for a Mac without the
+    /// item (`umark://` links). Only Dropbox can be addressed by path; the
+    /// others get their drive's home, or for Google Drive a search for the
+    /// item's name. Nil for providers with no web view (apps' iCloud folders).
+    static func webPage(_ ref: CloudRef, localPath: String?) -> URL? {
+        let name = ref.path == "/" ? "" : (ref.path as NSString).lastPathComponent
+        switch ref.provider {
+        case "dropbox": return dropboxPage(ref, localPath: localPath)
+        case "icloud": return URL(string: "https://www.icloud.com/iclouddrive/")
+        case "onedrive":
+            // Personal OneDrive lives on onedrive.live.com; work and school
+            // accounts on their organisation's SharePoint, reached via Office.
+            return URL(string: ref.account == nil || ref.account == "Personal"
+                ? "https://onedrive.live.com/" : "https://www.office.com/launch/onedrive")
+        case "gdrive":
+            var c = URLComponents(string: "https://drive.google.com/drive/search")!
+            c.queryItems = [URLQueryItem(name: "q", value: name)]
+            if let a = ref.account, a.contains("@") { c.queryItems!.append(URLQueryItem(name: "authuser", value: a)) }
+            return name.isEmpty ? URL(string: "https://drive.google.com/drive/my-drive") : c.url
+        case "box": return URL(string: "https://app.box.com/folder/0")
+        default: return nil
+        }
     }
 
     // MARK: OneDrive

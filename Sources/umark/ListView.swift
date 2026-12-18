@@ -8,7 +8,6 @@ final class LinksModel: ObservableObject {
     @Published var setupIncomplete = false
     let store: Store
     var onOpen: (Link) -> Void = { _ in }
-    var onShareLink: (Link) -> Void = { _ in }
     var onSettings: () -> Void = {}
 
     init(store: Store) { self.store = store }
@@ -169,8 +168,7 @@ struct LinksView: View {
             Button("Reveal in Finder") { NSWorkspace.shared.activateFileViewerSelecting([f]) }
         }
         if let page = Linker.dropboxPage(l) {
-            Button("Copy Share Link") { model.onShareLink(l) }
-            Button("Open on dropbox.com") { NSWorkspace.shared.open(page) }
+            Button("Share on Dropbox…") { NSWorkspace.shared.open(page) }
         }
         if l.kind == .cloud || l.kind == .file {
             Button("Copy umark:// Link") {

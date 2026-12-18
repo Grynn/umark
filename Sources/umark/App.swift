@@ -23,7 +23,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         statusItem.button?.target = self
 
         model.onOpen = { [weak self] l in self?.popover.performClose(nil); self?.open(l) }
-        model.onShareLink = { [weak self] l in self?.popover.performClose(nil); self?.copyShareLink(l) }
         model.onSettings = { [weak self] in self?.popover.performClose(nil); self?.showSettings(activate: true) }
         popover.behavior = .transient
         popover.contentViewController = NSHostingController(rootView: LinksView(model: model))
@@ -171,7 +170,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             } else if let f = Linker.resolve(url, store: store) {
                 NSWorkspace.shared.open(f)
             } else {
-                toast.show("umark: file not found on this Mac", seconds: 3)
+                toast.show(Linker.cloudRef(url).map { "umark: not on this Mac, and \($0.provider) has no web page for it" }
+                           ?? "umark: file not found on this Mac", seconds: 3)
             }
         }
     }
@@ -192,33 +192,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             NSWorkspace.shared.open(f)
         } else if let u = URL(string: l.url) {
             if u.scheme == "umark" { application(NSApp, open: [u]) } else { NSWorkspace.shared.open(u) }
-        }
-    }
-
-    /// A link others can open, for a Dropbox item: the item's shared link
-    /// (existing, else new) on the clipboard. If that can't be made (no
-    /// rclone, expired login, …), its dropbox.com page opens instead, where
-    /// the Share button makes one.
-    private func copyShareLink(_ l: Link) {
-        guard let ref = l.cloud, ref.provider == "dropbox" else { return }
-        let page = Linker.dropboxPage(l)
-        toast.show("Getting a Dropbox share link…", seconds: 20)
-        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
-            let result = Result { try Cloud.dropboxShareLink(ref) }
-            DispatchQueue.main.async {
-                guard let self else { return }
-                switch result {
-                case .success(let url):
-                    var shared = l
-                    shared.url = url
-                    shared.kind = .cloud
-                    Clipboard.copy(shared)
-                    self.toast.show("Copied share link: \(l.title)")
-                case .failure(let e):
-                    if let page { NSWorkspace.shared.open(page) }
-                    self.toast.show("No share link (\(e)); use Share on dropbox.com", seconds: 6)
-                }
-            }
         }
     }
 
@@ -251,8 +224,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                     if warn.isEmpty, link.cloud?.provider == "dropbox" {
                         // The copied umark:// link is private; offer, never
                         // force, the step that would let others in.
-                        self.toast.show("Copied: \(link.title)", seconds: 6,
-                                        button: "Copy Share Link") { [weak self] in self?.copyShareLink(link) }
+                        // Sharing happens on dropbox.com: its Share button
+                        // makes the link and sets who can open it.
+                        self.toast.show("Copied: \(link.title)", seconds: 6, button: "Share…") {
+                            if let page = Linker.dropboxPage(link) { NSWorkspace.shared.open(page) }
+                        }
                     } else {
                         self.toast.show("Copied: \(link.title)\(warn)", seconds: warn.isEmpty ? 1.8 : 5)
                     }

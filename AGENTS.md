@@ -32,8 +32,8 @@ swift test                          # unit tests; no permissions, apps or networ
 | `Telegram.swift` | Telegram Desktop: right-clicks the message under the pointer (else the last visible one), presses Copy Post/Message Link, converts the t.me link to `tg://`; clipboard and pointer restored |
 | `Claude.swift` | Claude desktop app: the conversation from the claude.ai `AXWebArea`'s URL, mapped to its best link |
 | `Notes.swift` | Apple Notes: AppleScript gives the note id; `NoteStore.sqlite` (read-only) gives the uuid and owner for the `applenotes:` link |
-| `Linker.swift` | `Captured` → `Link`: cloud share links, `umark://` fallbacks, resolving `umark://` links (Dropbox items this Mac lacks resolve to dropbox.com) |
-| `Cloud.swift` | cloud links via rclone's OAuth tokens: OneDrive and Google Drive on ⌃H; Dropbox only on **Copy Share Link** (⌃H keeps the `umark://` link, whose fallback without Dropbox is the item's `dropbox.com/home` page) |
+| `Linker.swift` | `Captured` → `Link`: cloud share links, `umark://` fallbacks, resolving `umark://` links: `umark://[account@]provider:/path` (and the older `umark://file?root=…`) open the local copy, else `Cloud.webPage` |
+| `Cloud.swift` | OneDrive and Google Drive links via rclone's OAuth tokens; web pages for items a Mac lacks (`webPage`: Dropbox's `dropbox.com/home` page by path, the others' home or search). Dropbox and iCloud make no API calls |
 | `Config.swift` | `~/.config/umark/config.json` (read, and "store" written after a move), the current history folder, `CloudRoots` (synced folders and their provider names) |
 | `Store.swift` | `Link`; the history log: append-only JSONL, one file per Mac, merged on read, deletes are tombstones. Reads never block on iCloud-evicted files; they start the download and report them |
 | `Migration.swift` | where the history defaults to (`StoreRoots`: iCloud Drive `umark/`, unless a history is already in Dropbox `Apps/umark/`), moving it between the two (copy and merge every Mac's file, verify, switch, leave `MOVED.json`), and following another Mac's `MOVED.json` at launch |
@@ -41,7 +41,7 @@ swift test                          # unit tests; no permissions, apps or networ
 | `SettingsView.swift` | the Settings window (`SetupModel` rechecks every 2 s while it's open) |
 | `ListView.swift` | the popover list and the clipboard writer (plain URL + HTML `<a>`) |
 | `AX.swift` | Accessibility helpers, `Script` (NSAppleScript on one serial queue), `CaptureError` |
-| `Toast.swift` | the HUD under the menu bar, optionally with one button (Dropbox's **Copy Share Link**) that works without taking focus |
+| `Toast.swift` | the HUD under the menu bar, optionally with one button (Dropbox's **Share…**) that works without taking focus |
 | `Tests/umarkTests/` | unit tests: pure logic with synthetic fixtures |
 | `extras/hookmark/` | optional AppleScripts for people who also use Hookmark; umark itself never uses Hookmark |
 
@@ -54,7 +54,7 @@ What happens on ⌃H:
 
 ## Rules
 
-- **Links:** a standard link beats a umark link. Use a real URL whenever one exists (web, Gmail, Roam, `applenotes:`, cloud share links). Fall back to `umark://file?root=<provider>&path=<relative>` or `umark://note?id=…` only when there's no real one. Keep old `umark://` links resolving.
+- **Links:** a standard link beats a umark link. Use a real URL whenever one exists (web, Gmail, Roam, `applenotes:`, cloud share links). Fall back to `umark://[account@]<provider>:/<relative path>`, `umark://file?path=…` or `umark://note?id=…` only when there's no real one. Dropbox is the deliberate exception (owner's choice): its items get the `umark://` link, which opens the local file, else dropbox.com. Keep old `umark://` links resolving (`umark://file?root=…&path=…`).
 - **History format:** older versions on other Macs read the same JSONL. Add optional fields only, and never rename a `Link.Kind` value.
 - **History location:** never move or switch the history silently. A move copies, verifies, then switches; it never deletes the old files, because older versions on other Macs still read and write them. `config.json` keeps "store" as a plain path, which older versions understand.
 - **Threading:** all AppleScript, Accessibility and Apple Event work runs on `Script.queue`, never on the main thread. The UI runs on main.
@@ -71,7 +71,7 @@ The user is usually working while you run things.
 - **Safe to run:**
   - `swift test`
   - `umark capture <bundle-id>` against apps that are *not* in front. It doesn't change the app, and Roam's ⌘C path runs only when Roam is in front. But for a file in Dropbox, OneDrive or Google Drive it may create a private share link (ask first, as for `link`), and the first AppleScript to an app can make macOS show an Automation prompt for your terminal.
-  - `umark link <file>`, which may look up a OneDrive or Google Drive file through rclone, so ask first. It never creates a Dropbox shared link; only **Copy Share Link** in the app does.
+  - `umark link <file>`, which may look up a OneDrive or Google Drive file through rclone, so ask first. Dropbox and iCloud links are made locally.
   - `umark doctor`
   - `umark capture --app <bundle-id>`: the running app captures with its own permissions; nothing is copied or logged. Use it when a capture fails for the user but `capture` can't reproduce it from your terminal.
   - `umark ax <bundle-id>`: the outline of that app's front window as umark's Accessibility sees it (roles, titles, URLs). It switches on the app's web accessibility first, as a capture does.

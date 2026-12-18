@@ -24,6 +24,10 @@ struct Link: Codable, Identifiable, Hashable {
 struct CloudRef: Codable, Hashable {
     var provider: String      // dropbox | onedrive | gdrive | icloud
     var path: String          // relative to the provider root, leading "/"
+    /// Which of the provider's accounts, when the folder name says: "Work"
+    /// for Dropbox-Work, "Personal" for OneDrive-Personal, the address for
+    /// GoogleDrive-<email>. Nil for a plain "Dropbox" and for iCloud.
+    var account: String? = nil
 }
 
 /// Append-only JSONL log, one file per Mac, in a synced folder. Each Mac only

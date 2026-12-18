@@ -80,6 +80,7 @@ enum Config {
 struct CloudRoot {
     let provider: String
     let url: URL
+    var account: String? = nil
 }
 
 enum CloudRoots {
@@ -94,11 +95,12 @@ enum CloudRoots {
             // Stale File Provider domains linger as unreadable folders.
             guard (try? fm.contentsOfDirectory(atPath: u.path)) != nil, let provider = provider(forCloudStorage: name)
             else { continue }
+            let acct = account(forCloudStorage: name)
             if provider == "gdrive" {
-                roots.append(CloudRoot(provider: provider, url: u.appendingPathComponent("My Drive")))
+                roots.append(CloudRoot(provider: provider, url: u.appendingPathComponent("My Drive"), account: acct))
             }
             // For Google Drive: Shared drives and Other computers, beside My Drive.
-            roots.append(CloudRoot(provider: provider, url: u))
+            roots.append(CloudRoot(provider: provider, url: u, account: acct))
         }
         let mobile = Config.home.appendingPathComponent("Library/Mobile Documents")
         let icloud = mobile.appendingPathComponent("com~apple~CloudDocs")
@@ -120,14 +122,27 @@ enum CloudRoots {
         return p.isEmpty ? nil : p
     }
 
-    /// Map an absolute path to (provider, root-relative path).
+    /// The account part of a ~/Library/CloudStorage folder name: after the
+    /// first "-" (Dropbox-Work, OneDrive-Personal, GoogleDrive-<email>) or in
+    /// the parentheses of "Dropbox (Personal)". Nil for a bare name.
+    static func account(forCloudStorage name: String) -> String? {
+        if let open = name.firstIndex(of: "("), name.hasSuffix(")") {
+            let a = name[name.index(after: open)..<name.index(before: name.endIndex)].trimmingCharacters(in: .whitespaces)
+            return a.isEmpty ? nil : a
+        }
+        guard let dash = name.firstIndex(of: "-") else { return nil }
+        let a = String(name[name.index(after: dash)...])
+        return a.isEmpty ? nil : a
+    }
+
+    /// Map an absolute path to (provider, root-relative path, account).
     static func ref(for path: String) -> CloudRef? {
         let p = canonical(path)
         for r in all {
             let root = canonical(r.url.path)
             if p == root || p.hasPrefix(root + "/") {
                 let rel = String(p.dropFirst(root.count))
-                return CloudRef(provider: r.provider, path: rel.isEmpty ? "/" : rel)
+                return CloudRef(provider: r.provider, path: rel.isEmpty ? "/" : rel, account: r.account)
             }
         }
         return nil
@@ -135,7 +150,10 @@ enum CloudRoots {
 
     /// Resolve a CloudRef against this Mac's copy of that provider.
     static func localPath(for ref: CloudRef) -> String? {
-        for r in all where r.provider == ref.provider {
+        // The named account's folder first, then any of the provider's: the
+        // same Dropbox can sync under different folder names on two Macs.
+        let roots = all.filter { $0.provider == ref.provider }
+        for r in roots.filter({ $0.account == ref.account }) + roots.filter({ $0.account != ref.account }) {
             let p = r.url.path + (ref.path == "/" ? "" : ref.path)
             if FileManager.default.fileExists(atPath: p) { return p }
         }

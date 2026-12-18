@@ -192,8 +192,58 @@ final class CloudTests: XCTestCase {
         let r = Linker.resolve(url, store: store)
         XCTAssertEqual(r?.host, "www.dropbox.com")
         XCTAssertTrue(r?.absoluteString.hasSuffix("?preview=plan.pdf") ?? false)
-        // Other providers have no web fallback.
-        XCTAssertNil(Linker.resolve(URL(string: "umark://file?root=icloud&path=/No%20Such-\(UUID().uuidString)")!, store: store))
+        // Apps' iCloud folders have no web page to fall back to.
+        XCTAssertNil(Linker.resolve(URL(string: "umark://file?root=icloudapps&path=/No%20Such-\(UUID().uuidString)")!, store: store))
+    }
+
+    func testCloudLinksAreProviderRelative() {
+        XCTAssertEqual(Linker.cloudURL(CloudRef(provider: "dropbox", path: "/Backup/Zone DNS Files")),
+                       "umark://dropbox:/Backup/Zone%20DNS%20Files")
+        XCTAssertEqual(Linker.cloudURL(CloudRef(provider: "gdrive", path: "/My Drive/a#b.pdf", account: "me@example.com")),
+                       "umark://me%40example.com@gdrive:/My%20Drive/a%23b.pdf")
+        XCTAssertEqual(Linker.cloudURL(CloudRef(provider: "icloud", path: "/")), "umark://icloud:/")
+    }
+
+    func testCloudRefParsesNewAndOldLinks() {
+        func ref(_ s: String) -> CloudRef? { Linker.cloudRef(URL(string: s)!) }
+        XCTAssertEqual(ref("umark://dropbox:/Backup/Zone%20DNS%20Files"), CloudRef(provider: "dropbox", path: "/Backup/Zone DNS Files"))
+        XCTAssertEqual(ref("umark://Work@dropbox:/a.txt"), CloudRef(provider: "dropbox", path: "/a.txt", account: "Work"))
+        XCTAssertEqual(ref("umark://me%40example.com@gdrive:/My%20Drive/a%23b.pdf"),
+                       CloudRef(provider: "gdrive", path: "/My Drive/a#b.pdf", account: "me@example.com"))
+        XCTAssertEqual(ref("umark://file?root=dropbox&path=/Projects/plan.pdf&id=X"), CloudRef(provider: "dropbox", path: "/Projects/plan.pdf"))
+        XCTAssertNil(ref("umark://file?path=/Users/x/a.txt&id=X"))
+        XCTAssertNil(ref("umark://note?id=1"))
+        XCTAssertNil(ref("umark://settings"))
+        // Round trip.
+        let r = CloudRef(provider: "onedrive", path: "/Docs/Q&A 100%.docx", account: "Personal")
+        XCTAssertEqual(ref(Linker.cloudURL(r)), r)
+    }
+
+    func testAccountFromCloudStorageFolder() {
+        let cases: [(String, String?)] = [("Dropbox", nil), ("Dropbox (Personal)", "Personal"), ("Dropbox-Work", "Work"),
+                                          ("OneDrive-Personal", "Personal"), ("GoogleDrive-me@example.com", "me@example.com"),
+                                          ("OneDrive", nil)]
+        for (name, acct) in cases { XCTAssertEqual(CloudRoots.account(forCloudStorage: name), acct, name) }
+    }
+
+    func testWebPagesForItemsNotOnThisMac() {
+        func page(_ p: String, _ path: String, _ a: String? = nil) -> String? {
+            Cloud.webPage(CloudRef(provider: p, path: path, account: a), localPath: nil)?.absoluteString
+        }
+        XCTAssertEqual(page("dropbox", "/Docs/plan.pdf"), "https://www.dropbox.com/home/Docs?preview=plan.pdf")
+        XCTAssertEqual(page("icloud", "/Notes/x.md"), "https://www.icloud.com/iclouddrive/")
+        XCTAssertEqual(page("onedrive", "/x.docx", "Personal"), "https://onedrive.live.com/")
+        XCTAssertEqual(page("onedrive", "/x.docx", "Contoso"), "https://www.office.com/launch/onedrive")
+        XCTAssertEqual(page("gdrive", "/My Drive/a b.pdf", "me@example.com"),
+                       "https://drive.google.com/drive/search?q=a%20b.pdf&authuser=me@example.com")
+        XCTAssertNil(page("icloudapps", "/iCloud~md~obsidian/Documents/x.md"))
+    }
+
+    func testNewDropboxLinkFallsBackToDropboxComWithoutLocalCopy() {
+        let store = Store(dir: FileManager.default.temporaryDirectory.appendingPathComponent("umark-test-\(UUID().uuidString)"))
+        let r = Linker.resolve(URL(string: "umark://dropbox:/No%20Such%20Folder-\(UUID().uuidString)/plan.pdf")!, store: store)
+        XCTAssertEqual(r?.host, "www.dropbox.com")
+        XCTAssertTrue(r?.absoluteString.hasSuffix("?preview=plan.pdf") ?? false)
     }
 
     func testDropboxIsNotLinkedOnCapture() {
