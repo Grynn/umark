@@ -30,6 +30,7 @@ swift test                          # unit tests; no permissions, apps or networ
 | `Gmail.swift` | open email (its `FMfcgz…` URL token decoded to the API thread id, else the id from page JavaScript), else the first checked row (exact id via page JavaScript, else a search link), else the list. Links are `#all/<hex thread id>` |
 | `Roam.swift` | Roam desktop: the block being edited (AX), the highlighted block (⌘C, then decode `roam/data`), else the page; plus the in-browser JavaScript |
 | `Telegram.swift` | Telegram Desktop: right-clicks the message under the pointer (else the last visible one), presses Copy Post/Message Link, converts the t.me link to `tg://`; clipboard and pointer restored |
+| `WhatsApp.swift` | WhatsApp: the open chat's name (AX header button), looked up in `ChatStorage.sqlite` (read-only) for the phone number or group id; opens `umark://whatsapp` links by pressing the chat's row, else filling the search bar |
 | `Claude.swift` | Claude desktop app: the conversation from the claude.ai `AXWebArea`'s URL, mapped to its best link |
 | `Notes.swift` | Apple Notes: AppleScript gives the note id; `NoteStore.sqlite` (read-only) gives the uuid and owner for the `applenotes:` link |
 | `Linker.swift` | `Captured` → `Link`: cloud share links, `umark://` fallbacks, resolving `umark://` links: `umark://[account@]provider:/path` (and the older `umark://file?root=…`) open the local copy, else `Cloud.webPage` |
@@ -74,7 +75,7 @@ The user is usually working while you run things.
   - `umark link <file>`, which may look up a OneDrive or Google Drive file through rclone, so ask first. Dropbox and iCloud links are made locally.
   - `umark doctor`
   - `umark capture --app <bundle-id>`: the running app captures with its own permissions; nothing is copied or logged. Use it when a capture fails for the user but `capture` can't reproduce it from your terminal.
-  - `umark ax <bundle-id>`: the outline of that app's front window as umark's Accessibility sees it (roles, titles, URLs). It switches on the app's web accessibility first, as a capture does.
+  - `umark ax <bundle-id>`: the outline of that app's front window as umark's Accessibility sees it (roles, titles, identifiers, descriptions, values, URLs). It includes text on screen, such as chat messages, so mask it before printing. It switches on the app's web accessibility first, as a capture does.
 - **Permissions:** `capture`, `link` and `roam` run with the caller's permissions (your terminal's), not umark.app's. Only `doctor` reports umark's own.
 - **Checking UI without showing it:** host the SwiftUI view in an `NSHostingView` inside a borderless window that is never ordered front, then `cacheDisplay(in:to:)` it to a PNG. For `SettingsView`, render `.content`.
 - **History moves:** never run a move against the real history. Tests pass a `StoreRoots` of temporary folders and their own config path (`Config.writeStore(_:file:)`).
@@ -126,3 +127,4 @@ scripts/release.sh tap 0.3.0
 - **status.json dates:** `JSONEncoder`'s `.iso8601` drops fractions of a second. Compare report times with a 1 s tolerance.
 - **Roam highlights:** a highlighted ("blue") block can't be seen through Accessibility or roamAlphaAPI. Copying it puts `roam/data` (transit JSON) into the pasteboard's `org.chromium.web-custom-data`.
 - **Notes ids:** `x-coredata://…/ICNote/p<pk>` ids are local to one Mac. The note's `ZIDENTIFIER` and the account's `ZUSERRECORDNAME` make the `applenotes:note/<uuid>?ownerIdentifier=<owner>` link that works on every device.
+- **WhatsApp:** a Catalyst app: elements have no titles, but stable `AXIdentifier`s (`NavigationBar_HeaderViewButton`, `ChatListView_TableView`, `TokenizedSearchBar_TextView`) and the text in `AXDescription`, wrapped in invisible direction marks. A chat's id is `<number>@s.whatsapp.net`, `<opaque>@lid` (the number is then in `ZCONTACTIDENTIFIER`) or `<id>@g.us`. Never set a value on anything but the search bar: the message box is settable too.

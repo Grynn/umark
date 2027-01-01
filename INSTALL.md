@@ -106,7 +106,7 @@ Tell the user, in this order:
    - Chrome, Arc, Edge, Brave or Vivaldi, but only together with item 4 (page JavaScript).
 
    If they previously clicked "Don't Allow": System Settings › Privacy & Security › Automation › umark.
-3. **Full Disk Access** (optional, for Apple Notes links that open on every device). In umark Settings, click *Open System Settings*, then **+**, choose `~/Applications/umark.app` (or drag it in from the Finder window *Show umark in Finder* opens), and turn it on. Without it, Notes links open only on this Mac.
+3. **Full Disk Access** (optional, for Apple Notes links that open on every device and exact WhatsApp chat links). In umark Settings, click *Open System Settings*, then **+**, choose `~/Applications/umark.app` (or drag it in from the Finder window *Show umark in Finder* opens), and turn it on. Without it, Notes links open only on this Mac and WhatsApp links only search for the chat by name.
 4. **Allow JavaScript from Apple Events** (optional, a browser setting). It's for exact links to emails checked in Gmail's list and for Roam blocks in browser tabs. It also needs Automation for that browser (item 2).
    - Chrome, Edge, Brave, Vivaldi: View › Developer › Allow JavaScript from Apple Events.
    - Safari: Develop › Allow JavaScript from Apple Events (Develop needs Safari › Settings › Advanced › Show features for web developers).
@@ -194,6 +194,7 @@ The link history is left alone, because it's the user's data. It's in `iCloud Dr
 | Toast says an app "isn't allowed" or "Not authorized to send Apple events" | Automation row for that app in `doctor` | **[USER]** clicks Ask in Settings, or turns the app on under Privacy & Security › Automation › umark |
 | Roam links the page, not the highlighted block | Automation › System Events in `doctor` | **[USER]** clicks Ask next to System Events |
 | Notes links are `umark://note?…` | Full Disk Access in `doctor` | **[USER]** adds umark to Full Disk Access |
+| WhatsApp links are `umark://whatsapp?chat=…` with no `group=` | the toast's note; Full Disk Access in `doctor` | **[USER]** adds umark to Full Disk Access. If two chats share the name, that's expected |
 | Gmail links are `#search/…`, not exact | the browser's JavaScript setting, and that browser's Automation row in `doctor` | **[USER]** enables *Allow JavaScript from Apple Events* and clicks Ask next to the browser in umark Settings |
 | Dropbox or OneDrive files get `umark://` links | the `note:` from `~/Applications/umark.app/Contents/MacOS/umark link <file>` | install or reconnect rclone (step 5) |
 | `doctor` exits 2, "umark isn't running" | `pgrep -x umark` | Tell the user (rule 6), then `open -g ~/Applications/umark.app`. If it quits again at once, run `~/Applications/umark.app/Contents/MacOS/umark link "$HOME"` (it doesn't start the app) and read the error. `no Dropbox or iCloud Drive folder found` → create `~/.config/umark/config.json` with `{ "store": "~/<a folder for the history>" }`. `bad …/config.json` → fix or delete that file. |

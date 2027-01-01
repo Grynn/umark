@@ -1,4 +1,5 @@
 import AppKit
+import SQLite3
 import XCTest
 @testable import umark
 
@@ -267,6 +268,76 @@ final class CloudTests: XCTestCase {
             ("iCloudDrive-iCloudDrive (01-01-25 1:00 PM)", nil), (".DS_Store", nil),
         ]
         for (name, provider) in cases { XCTAssertEqual(CloudRoots.provider(forCloudStorage: name), provider, name) }
+    }
+}
+
+final class WhatsAppTests: XCTestCase {
+    private let chats = [
+        WhatsApp.Chat(name: "Asha Example", jid: "15550100001@s.whatsapp.net", otherID: "111@lid"),
+        WhatsApp.Chat(name: "Ben Example", jid: "222222222222222@lid", otherID: "15550100002@s.whatsapp.net"),
+        WhatsApp.Chat(name: "Hidden Number", jid: "333333333333333@lid", otherID: nil),
+        WhatsApp.Chat(name: "Book Club (2)", jid: "120363000000000001@g.us", otherID: nil),
+        WhatsApp.Chat(name: "Twins", jid: "120363000000000002@g.us", otherID: nil),
+        WhatsApp.Chat(name: "Twins", jid: "120363000000000003@g.us", otherID: nil),
+    ]
+
+    private func link(_ name: String) -> (url: String, note: String?) {
+        guard case let .web(url, title, note) = WhatsApp.link(name: name, chats: chats) else { XCTFail("not a web link"); return ("", nil) }
+        XCTAssertEqual(title, name)
+        return (url, note)
+    }
+
+    func testLinks() {
+        XCTAssertEqual(link("Asha Example").url, "whatsapp://send?phone=15550100001")
+        XCTAssertEqual(link("Ben Example").url, "whatsapp://send?phone=15550100002")
+        XCTAssertNil(link("Asha Example").note)
+        let group = link("Book Club (2)")
+        XCTAssertEqual(group.url, "umark://whatsapp?group=120363000000000001@g.us&chat=Book%20Club%20%282%29")
+        XCTAssertNil(group.note)
+    }
+
+    func testUncertainChatsGetANameLink() {
+        for name in ["Hidden Number", "Twins", "Unknown"] {
+            XCTAssertEqual(link(name).url, WhatsApp.chatURL(name))
+            XCTAssertNotNil(link(name).note)
+        }
+    }
+
+    func testTarget() {
+        func target(_ s: String) -> (name: String, unique: Bool)? { WhatsApp.target(URL(string: s)!, chats: chats) }
+        // Renamed since the link was made: the id wins.
+        let renamed = target(WhatsApp.chatURL("Old Name", group: "120363000000000001@g.us"))
+        XCTAssertEqual(renamed?.name, "Book Club (2)")
+        XCTAssertEqual(renamed?.unique, true)
+        XCTAssertEqual(target(WhatsApp.chatURL("Twins", group: "120363000000000002@g.us"))?.unique, false)
+        // A group this Mac doesn't know, or no database: search by the name in the link.
+        XCTAssertEqual(target(WhatsApp.chatURL("R&D + Ops", group: "9@g.us"))?.name, "R&D + Ops")
+        XCTAssertNil(target("umark://whatsapp"))
+        XCTAssertNil(Linker.cloudRef(URL(string: WhatsApp.chatURL("Twins"))!))
+    }
+
+    func testNamesAndRows() {
+        XCTAssertEqual(WhatsApp.plain("\u{200E}\u{202A}+1\u{A0}555\u{A0}0100\u{202C}"), "+1 555 0100")
+        XCTAssertTrue(WhatsApp.isRow("Twins", of: "Twins"))
+        XCTAssertTrue(WhatsApp.isRow("\u{200E}Twins, 3 unread messages", of: "Twins"))
+        XCTAssertFalse(WhatsApp.isRow("Twins Parents, 3 unread messages", of: "Twins"))
+        XCTAssertFalse(WhatsApp.isRow("My Twins", of: "Twins"))
+    }
+
+    func testDatabase() throws {
+        let file = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".sqlite")
+        defer { try? FileManager.default.removeItem(at: file) }
+        XCTAssertThrowsError(try WhatsApp.chats(in: file))
+        var db: OpaquePointer?
+        XCTAssertEqual(sqlite3_open(file.path, &db), SQLITE_OK)
+        XCTAssertEqual(sqlite3_exec(db, """
+            CREATE TABLE ZWACHATSESSION (ZREMOVED INTEGER, ZCONTACTJID VARCHAR, ZCONTACTIDENTIFIER VARCHAR, ZPARTNERNAME VARCHAR);
+            INSERT INTO ZWACHATSESSION VALUES (0, '15550100001@s.whatsapp.net', NULL, 'Asha Example'),
+              (0, '15550100001@status', NULL, 'Asha Example'), (0, '111@lid.status', NULL, 'Asha Example'),
+              (1, '9@g.us', NULL, 'Left Group');
+            """, nil, nil, nil), SQLITE_OK)
+        sqlite3_close(db)
+        XCTAssertEqual(try WhatsApp.chats(in: file), [WhatsApp.Chat(name: "Asha Example", jid: "15550100001@s.whatsapp.net", otherID: nil)])
     }
 }
 

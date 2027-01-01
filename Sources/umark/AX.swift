@@ -115,7 +115,8 @@ enum AX {
 
     static func role(_ e: AXUIElement) -> String? { string(e, kAXRoleAttribute) }
 
-    /// An indented outline of the tree under `root` (role, title, URL), for
+    /// An indented outline of the tree under `root` (role, title, identifier, description, value, URL,
+    /// and whether it can be pressed or set), for
     /// `umark ax`: what an app really exposes when a capture finds nothing.
     static func outline(_ root: AXUIElement, maxDepth: Int = 14, limit: Int = 400) -> String {
         var lines: [String] = []
@@ -123,7 +124,15 @@ enum AX {
             guard lines.count < limit, d <= maxDepth else { return }
             var line = String(repeating: "  ", count: d) + (role(e) ?? "?")
             if let t = string(e, kAXTitleAttribute), !t.isEmpty { line += " \"" + t.prefix(60) + "\"" }
+            // Catalyst apps (WhatsApp) leave titles empty and use these instead.
+            if let i = string(e, "AXIdentifier"), !i.isEmpty { line += " #" + i.prefix(60) }
+            if let t = string(e, kAXDescriptionAttribute), !t.isEmpty { line += " desc=\"" + t.prefix(60) + "\"" }
+            if let t = string(e, kAXValueAttribute), !t.isEmpty { line += " value=\"" + t.prefix(60) + "\"" }
             if let u = attr(e, "AXURL") as? URL { line += " <" + u.absoluteString.prefix(80) + ">" }
+            var names: CFArray?
+            if AXUIElementCopyActionNames(e, &names) == .success, let n = names as? [String], n.contains(kAXPressAction) { line += " [press]" }
+            var settable: DarwinBoolean = false
+            if AXUIElementIsAttributeSettable(e, kAXValueAttribute as CFString, &settable) == .success, settable.boolValue { line += " [set]" }
             lines.append(line)
             children(e).forEach { walk($0, d + 1) }
         }

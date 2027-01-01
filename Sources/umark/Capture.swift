@@ -17,6 +17,7 @@ enum Capture {
         case "com.apple.finder": return try finder()
         case Notes.bundleID: return try Notes.capture()
         case Telegram.bundleID: return try Telegram.capture(pid: app.processIdentifier)
+        case WhatsApp.bundleID: return try WhatsApp.capture(pid: app.processIdentifier)
         case Claude.bundleID: return try Claude.capture(pid: app.processIdentifier)
         case Codex.bundleID: return try Codex.capture(pid: app.processIdentifier, allowCopy: app.isActive)
         case ChatGPT.bundleID: return try ChatGPT.capture(pid: app.processIdentifier)

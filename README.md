@@ -28,6 +28,7 @@ Press **⌃H** (Control-H). umark works out the most specific thing in the front
 | **Gmail**, in a browser tab or a web app installed from Chrome, Arc, Edge, Brave or Vivaldi | the open email; else the first email you checked in the list; else the list. Email links carry the Gmail API thread id (`#all/1a2b…`), the id `gog` and other Gmail API tools take |
 | **Roam Research**, desktop app or browser tab | the block you're editing or have highlighted; else the page. Daily Notes links to today's page |
 | **Telegram Desktop** | the message under the pointer, else the chat, as a `tg://` link that opens it in Telegram. Telegram has no links for private chats and small groups, so those get a `umark://telegram` bookmark that opens Telegram and searches for the chat by name |
+| **WhatsApp** | the open chat. A person's chat gets a `whatsapp://send?phone=…` link, which opens it on any Mac or phone with WhatsApp. WhatsApp has no link for groups, so a group gets a `umark://whatsapp` link that opens WhatsApp and finds the group. Needs Full Disk Access; without it, or when two chats share a name, the link searches by name. Single messages can't be linked |
 | **Claude** desktop app | the open conversation. Chats and cloud sessions get their claude.ai link, which opens on any device; local Code and Cowork sessions get a `claude://` link that opens in the app on that Mac |
 | **ChatGPT** desktop app | the open ChatGPT conversation, as a private `https://chatgpt.com/c/…` link you can open while signed in to the same account |
 | **Codex** chats in the ChatGPT or Codex desktop app | the open thread, as a `codex://threads/…` link. Open a local thread on the Mac that holds it |
@@ -74,7 +75,7 @@ umark checks GitHub at launch and every six hours. It downloads signed updates a
 |---|---|
 | Accessibility (required) | reading the page in Chrome and web apps, the block in Roam, and other apps' documents |
 | Automation, per app | asking Finder, Safari, Notes, Word, Excel or PowerPoint what's open; running page JavaScript in Chrome, Arc, Edge, Brave or Vivaldi; System Events copies highlighted Roam blocks. macOS asks once per app |
-| Full Disk Access (optional) | Apple Notes links that open on every device. Notes keeps the note's iCloud id in its own database |
+| Full Disk Access (optional) | Apple Notes links that open on every device, and exact WhatsApp chat links. Both apps keep the id in their own database |
 | Allow JavaScript from Apple Events (optional, browser setting) | exact links for emails you check in Gmail's list, and Roam blocks in browser tabs. Also needs Automation for that browser |
 
 To check everything from a terminal (or have your agent check it):
@@ -133,6 +134,7 @@ Optional settings look like this:
 
 - umark reads only what ⌃H needs from the front app, using Accessibility or Apple Events.
 - For Notes links, it opens Notes' database read-only and reads two values: the selected note's id and its owner.
+- For WhatsApp links, it opens WhatsApp's database read-only and reads chat names and ids (phone numbers, group ids), never messages. The link to a person's chat contains their phone number.
 - It checks GitHub Releases for app updates. For files in OneDrive or Google Drive, it may look the file up through rclone and the provider's API, using your rclone login. Dropbox and iCloud links are made locally, with no network call, and umark never creates shared links.
 - To get a highlighted Roam block, it sends ⌘C to Roam, reads the block id from the clipboard, and then puts your clipboard back.
 - In the ChatGPT desktop app, umark can read the conversation URL from the chat title menu. For Codex, it can invoke the app’s **Copy deeplink** command. Both use the existing Accessibility permission.

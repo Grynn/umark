@@ -89,7 +89,7 @@ enum Setup {
         }
         checks.append(Check(
             id: "full-disk-access", name: "Full Disk Access", state: fullDiskAccess(), required: false,
-            purpose: "Apple Notes links that open on every device (umark reads the note's iCloud id from Notes' database)",
+            purpose: "Apple Notes links that open on every device, and exact WhatsApp chat links (umark reads the note's or chat's id from that app's database)",
             fix: "System Settings › Privacy & Security › Full Disk Access: add umark (drag it in from Finder) and turn it on."))
         checks.append(Check(
             id: "browser-javascript", name: "Browser JavaScript from Apple Events", state: .info, required: false,

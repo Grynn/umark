@@ -72,7 +72,7 @@ enum Linker {
     }
 
     /// Hosts of umark:// links that aren't providers.
-    static let reservedHosts: Set<String> = ["file", "note", "settings", "telegram"]
+    static let reservedHosts: Set<String> = ["file", "note", "settings", "telegram", "whatsapp"]
 
     /// The cloud item a umark:// link names: the current form
     /// umark://[account@]provider:/path, or the older

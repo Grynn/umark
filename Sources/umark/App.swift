@@ -161,6 +161,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                         DispatchQueue.main.async { self?.toast.show("\(error)", seconds: 4) }
                     }
                 }
+            } else if url.host == "whatsapp" {
+                Script.queue.async { [weak self] in
+                    do { try WhatsApp.show(url) } catch {
+                        DispatchQueue.main.async { self?.toast.show("\(error)", seconds: 4) }
+                    }
+                }
             } else if url.host == "note" {
                 Script.queue.async { [weak self] in
                     do { try Notes.show(url) } catch {
